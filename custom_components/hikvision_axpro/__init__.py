@@ -7,6 +7,7 @@ from datetime import timedelta
 import logging
 
 import hikaxpro
+from requests.exceptions import ConnectionError as RequestsConnectionError
 import xmltodict
 
 from homeassistant.components.alarm_control_panel import (
@@ -238,7 +239,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     try:
         async with timeout(10):
             mac = await hass.async_add_executor_job(axpro.get_interface_mac_address, 1)
-    except (TimeoutError, ConnectionError) as ex:
+    except (TimeoutError, ConnectionError, RequestsConnectionError) as ex:
         raise ConfigEntryNotReady from ex
 
     coordinator = HikAxProDataUpdateCoordinator(
@@ -256,7 +257,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     try:
         async with timeout(10):
             await hass.async_add_executor_job(coordinator.init_device)
-    except (TimeoutError, ConnectionError) as ex:
+    except (TimeoutError, ConnectionError, RequestsConnectionError) as ex:
         raise ConfigEntryNotReady from ex
     hass.data.setdefault(DOMAIN, {})
     hass.data[DOMAIN][entry.entry_id] = {DATA_COORDINATOR: coordinator}
