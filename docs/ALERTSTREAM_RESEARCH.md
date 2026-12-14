@@ -66,10 +66,10 @@ establish that zone state changes reach this client.
 On the DS-PWA96-M-WE running V1.2.9 build 230711, a single authenticated
 GET to `/ISAPI/Event/notification/alertStream` without a query returned
 HTTP 200 and multipart content. A limited in-memory sample of 2,944 bytes
-contained eight parts including an incomplete end. The preliminary parser
-classified seven as events and matched neither of its heartbeat rules.
-These labels alone cannot distinguish periodic status traffic from physical
-events. No state change was requested and no raw payload was retained.
+ended mid-stream. Review showed that the initial parser could count unknown
+event types as events and combine fields from separate records. Discard its
+preliminary counts. This check establishes HTTP transport availability only.
+No state change was requested and no raw payload was retained.
 
 ## Next evidence to collect
 
