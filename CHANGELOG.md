@@ -1,5 +1,8 @@
 # Changelog
 
+## v3.4.4
+- **fix**: accept `accessModuleType` `eightWiredZone` from DS-PM1-I8O2-WE expanders (#220)
+
 ## v3.4.3
 - **fix**: retry setup when the panel is temporarily unreachable through requests
 
