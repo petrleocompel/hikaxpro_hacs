@@ -644,7 +644,12 @@ class HikBypassDetection(CoordinatorEntity, HikDevice, BinarySensorEntity):
 
 
 class HikArmedInfo(CoordinatorEntity, HikDevice, BinarySensorEntity):
-    """Representation of Hikvision armed status."""
+    """Zone armed diagnostic.
+
+    Device class lock shows on as Unlocked and off as Locked. zone.armed stays
+    the panel flag; is_on is its inverse. A missing zone or a non-boolean
+    armed flag is unknown, and the entity is unavailable.
+    """
 
     coordinator: HikAxProDataUpdateCoordinator
 
@@ -668,25 +673,17 @@ class HikArmedInfo(CoordinatorEntity, HikDevice, BinarySensorEntity):
     def name(self) -> str | None:
         return "Armed"
 
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
-        self.async_write_ha_state()
-        if self.coordinator.zones and self.coordinator.zones[self.zone.id]:
-            value = self.coordinator.zones[self.zone.id].armed
-            self._attr_is_on = value
-            self._attr_available = True
-        else:
-            self._attr_is_on = None
-            self._attr_available = False
-
     @property
     def is_on(self) -> bool | None:
-        """Return true if the binary sensor is on."""
-        if self.coordinator.zones and self.coordinator.zones[self.zone.id]:
-            return self.coordinator.zones[self.zone.id].armed
-        else:
-            return False
+        """Return False when armed (Locked) and True when disarmed (Unlocked)."""
+        zone = (self.coordinator.zones or {}).get(self.zone.id)
+        armed = getattr(zone, "armed", None)
+        return not armed if isinstance(armed, bool) else None
+
+    @property
+    def available(self) -> bool:
+        """False until a successful refresh has a boolean armed flag."""
+        return super().available and self.is_on is not None
 
 
 class HikAlarmInfo(CoordinatorEntity, HikDevice, BinarySensorEntity):
