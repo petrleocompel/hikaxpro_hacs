@@ -29,6 +29,31 @@ def from_list(f: Callable[[Any], T], x: Any) -> List[T]:
     return [f(y) for y in x]
 
 
+def _exdev_shape_summary(value: Any) -> str:
+    """Describe an ExDevStatus value without its contents.
+
+    List lengths and value types are enough to diagnose a bad payload.
+    Names, usernames, serials and key assignments stay out of the log.
+    """
+    if not isinstance(value, dict):
+        return type(value).__name__
+    parts: List[str] = []
+    # Unexpected field names can themselves contain private data.
+    for key in (
+        "OutputModList", "OutputList", "SirenList", "RepeaterList",
+        "CardReaderList", "ExtensionList", "KeypadList", "RemoteList",
+        "TransmitterList",
+    ):
+        if key not in value:
+            continue
+        item = value[key]
+        if isinstance(item, list):
+            parts.append(f"{key}:{len(item)}")
+        else:
+            parts.append(f"{key}:{type(item).__name__}")
+    return " ".join(parts)
+
+
 def from_none(x: Any) -> Any:
     assert x is None
     return x
@@ -2897,6 +2922,28 @@ class TransmitterList:
         return result
 
 
+def _remote_records(value: Any) -> Optional[List['RemoteList']]:
+    """Parse RemoteList, skipping bad records so other peripherals survive."""
+    if value is None:
+        return None
+    if not isinstance(value, list):
+        _LOGGER.warning(
+            "Skipped remote list with unexpected type %s",
+            type(value).__name__,
+        )
+        return []
+    records: List[RemoteList] = []
+    skipped = 0
+    for item in value:
+        try:
+            records.append(RemoteList.from_dict(item))
+        except (AssertionError, TypeError, ValueError):
+            skipped += 1
+    if skipped:
+        _LOGGER.warning("Skipped %s malformed remote record(s)", skipped)
+    return records
+
+
 @dataclass
 class ExDevStatus:
     output_mod_list: Optional[List[OutputModList]] = None
@@ -2919,7 +2966,7 @@ class ExDevStatus:
         card_reader_list = from_union([lambda x: from_list(CardReaderList.from_dict, x), from_none], obj.get("CardReaderList"))
         extension_list = from_union([lambda x: from_list(ExtensionList.from_dict, x), from_none], obj.get("ExtensionList"))
         keypad_list = from_union([lambda x: from_list(KeypadList.from_dict, x), from_none], obj.get("KeypadList"))
-        remote_list = from_union([lambda x: from_list(RemoteList.from_dict, x), from_none], obj.get("RemoteList"))
+        remote_list = _remote_records(obj.get("RemoteList"))
         transmitter_list = from_union([lambda x: from_list(TransmitterList.from_dict, x), from_none], obj.get("TransmitterList"))
         return ExDevStatus(output_mod_list, output_list, siren_list, repeater_list, card_reader_list, extension_list, keypad_list, remote_list, transmitter_list)
 
@@ -2955,9 +3002,11 @@ class ExDevStatusResponse:
         assert isinstance(obj, dict)
         try:
             ex_dev_status = from_union([ExDevStatus.from_dict, from_none], obj.get("ExDevStatus"))
-        except:
-            _LOGGER.warning("Invalid external device status %s", obj.get("ExDevStatus"))
-            _LOGGER.warning("ExDevStatusResponse info: %s", obj)
+        except Exception:
+            _LOGGER.warning(
+                "Invalid external device status (%s)",
+                _exdev_shape_summary(obj.get("ExDevStatus")),
+            )
             ex_dev_status = None
 
         return ExDevStatusResponse(ex_dev_status)

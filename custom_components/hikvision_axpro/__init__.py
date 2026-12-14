@@ -47,6 +47,7 @@ from .entity_id import migrate_invalid_entity_ids
 from .host_diagnostics import store_host_status
 from .model import (
     Arming,
+    ExDevStatus,
     ExDevStatusResponse,
     ExtensionModule,
     JSONResponseStatus,
@@ -55,6 +56,7 @@ from .model import (
     OutputStatusFull,
     RelayStatusSearchResponse,
     RelaySwitchConf,
+    Remote,
     Repeater,
     Siren,
     Status,
@@ -66,6 +68,20 @@ from .model import (
     ZonesResponse,
     combined_alarm_state,
 )
+
+
+def _collect_remotes(ex_dev_status: ExDevStatus | None) -> dict[int, Remote]:
+    """Index remotes already present on an ExDevStatus payload."""
+    remotes: dict[int, Remote] = {}
+    if ex_dev_status is None or ex_dev_status.remote_list is None:
+        return remotes
+    for item in ex_dev_status.remote_list:
+        remote = item.remote
+        if remote is None or remote.id is None:
+            continue
+        remotes[remote.id] = remote
+    return remotes
+
 
 PLATFORMS: list[Platform] = [
     Platform.ALARM_CONTROL_PANEL,
@@ -296,6 +312,7 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
     keypads: dict[int, Keypad] = {}
     repeaters: dict[int, Repeater] = {}
     extensions: dict[int, ExtensionModule] = {}
+    remotes: dict[int, Remote]
     host_status: dict | None = None
     host_status_node: dict | None = None
     ac_power_status: dict | None = None
@@ -336,6 +353,7 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         self.keypads = {}
         self.repeaters = {}
         self.extensions = {}
+        self.remotes = {}
         self.host_status = None
         self.host_status_node = None
         self.ac_power_status = None
@@ -435,6 +453,7 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
             self.keypads = {}
             self.repeaters = {}
             self.extensions = {}
+            self.remotes = _collect_remotes(statuses.ex_dev_status)
             if statuses.ex_dev_status is not None:
                 if statuses.ex_dev_status.output_list is not None:
                     for item in statuses.ex_dev_status.output_list:
@@ -470,10 +489,16 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
 
         if response.status_code != 200:
             raise hikaxpro.errors.UnexpectedResponseCodeError(
-                response.status_code, response.text
+                response.status_code, "exDevStatus request failed"
             )
-        _LOGGER.debug(response.text)
-        return ExDevStatusResponse.from_dict(response.json())
+        try:
+            payload = response.json()
+        except ValueError:
+            _LOGGER.warning("exDevStatus response was not valid JSON")
+            raise hikaxpro.errors.UnexpectedResponseCodeError(
+                response.status_code, "exDevStatus response was not valid JSON"
+            ) from None
+        return ExDevStatusResponse.from_dict(payload)
 
     def load_devices(self):
         """Load devices from Zone Config."""
@@ -563,6 +588,7 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         keypads: dict[int, Keypad] = {}
         repeaters: dict[int, Repeater] = {}
         extensions: dict[int, ExtensionModule] = {}
+        remotes = _collect_remotes(devices_status.ex_dev_status)
         if devices_status.ex_dev_status is not None:
             ex = devices_status.ex_dev_status
             if ex.output_list is not None:
@@ -593,13 +619,15 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         self.keypads = keypads
         self.repeaters = repeaters
         self.extensions = extensions
-        _LOGGER.debug("Relay status: %s", relays_status)
+        self.remotes = remotes
         _LOGGER.debug(
-            "Peripherals sirens=%s keypads=%s repeaters=%s extensions=%s",
-            list(sirens),
-            list(keypads),
-            list(repeaters),
-            list(extensions),
+            "Peripheral counts: relays=%d sirens=%d keypads=%d repeaters=%d extensions=%d remotes=%d",
+            len(relays_status),
+            len(sirens),
+            len(keypads),
+            len(repeaters),
+            len(extensions),
+            len(remotes),
         )
         self._update_host_diagnostics()
 

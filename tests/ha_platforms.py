@@ -166,7 +166,11 @@ def _ha_stubs() -> dict[str, types.ModuleType]:
     requests_exc = _module(
         "requests.exceptions", ConnectionError=type("ConnectionError", (OSError,), {})
     )
-    binary_entity = type("BinarySensorEntity", (_HaEntity,), {})
+    binary_entity = type(
+        "BinarySensorEntity",
+        (_HaEntity,),
+        {"is_on": property(lambda self: getattr(self, "_attr_is_on", None))},
+    )
     sensor_entity = type(
         "SensorEntity",
         (_HaEntity,),

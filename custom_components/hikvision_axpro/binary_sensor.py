@@ -32,6 +32,7 @@ from .model import (
 )
 from .host_entities import build_host_binary_sensors
 from .peripheral_entities import (
+    HikRemoteBattery,
     build_peripheral_binary_sensors,
     register_peripheral_devices,
 )
@@ -178,6 +179,23 @@ async def async_setup_entry(
                 )
     _LOGGER.debug("setting up - sensors: %s", ",".join(x.name for x in devices))
     async_add_entities(devices, False)
+
+    # Keep known IDs when a remote disappears. Its existing entity can recover.
+    known_remotes = set(coordinator.remotes)
+
+    @callback
+    def discover_remotes() -> None:
+        if not coordinator.last_update_success:
+            return
+        new_ids = coordinator.remotes.keys() - known_remotes
+        if new_ids:
+            async_add_entities([
+                HikRemoteBattery(coordinator, entry.entry_id, remote_id)
+                for remote_id in sorted(new_ids)
+            ])
+            known_remotes.update(new_ids)
+
+    entry.async_on_unload(coordinator.async_add_listener(discover_remotes))
 
 
 class HikWirelessExtMagnetDetector(CoordinatorEntity, HikDevice, BinarySensorEntity):

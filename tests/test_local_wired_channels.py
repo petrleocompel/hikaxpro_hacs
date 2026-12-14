@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 from .ha_platforms import load_platforms
 
@@ -259,6 +260,7 @@ def _coordinator(indexed: dict[str, Any]) -> SimpleNamespace:
         siren_ctrl_supported=False,
         siren_control_supported={},
         async_request_refresh=async_request_refresh,
+        async_add_listener=Mock(),
     )
 
 
@@ -282,7 +284,7 @@ def _setup(
     hass = SimpleNamespace(
         data={const.DOMAIN: {ENTRY_ID: {const.DATA_COORDINATOR: coordinator}}}
     )
-    entry = SimpleNamespace(entry_id=ENTRY_ID)
+    entry = SimpleNamespace(entry_id=ENTRY_ID, async_on_unload=Mock())
 
     async def run() -> None:
         await sensor_mod.async_setup_entry(

@@ -1,4 +1,4 @@
-"""Keypad, repeater, and extension-module entities from exDevStatus."""
+"""Keypad, repeater, extension-module, and remote entities from exDevStatus."""
 
 from __future__ import annotations
 
@@ -30,9 +30,60 @@ from .const import DOMAIN
 from .entity_id import build_entity_id
 from .model import ExtensionModule, Keypad, Repeater, detector_model_to_name
 
+# UI vocabulary for remote charge. Anything else, including a missing field, is unknown.
+_REMOTE_BATTERY_LOW = {"normal": False, "lowPower": True}
+
 
 def _ids(entry_id: str, kind: str, device_id: int) -> set[tuple[str, str]]:
     return {(DOMAIN, f"{entry_id}-{kind}-{device_id}")}
+
+
+def _remote_info(
+    coordinator: HikAxProDataUpdateCoordinator, entry_id: str, remote_id: int
+) -> DeviceInfo:
+    remote = coordinator.remotes.get(remote_id)
+    name = (remote.name or "").strip() if remote else ""
+    return DeviceInfo(
+        identifiers=_ids(entry_id, "remote", remote_id),
+        manufacturer="HikVision",
+        name=name or f"Remote {remote_id}",
+        via_device=(DOMAIN, str(coordinator.mac)),
+        model=detector_model_to_name(remote.model) if remote and remote.model else "Remote",
+        sw_version=remote.version if remote else None,
+    )
+
+
+class HikRemoteBattery(CoordinatorEntity, BinarySensorEntity):
+    """Report low battery only for known remote charge values."""
+
+    _attr_name = "Battery low"
+    _attr_has_entity_name = True
+    _attr_device_class = BinarySensorDeviceClass.BATTERY
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(
+        self, coordinator: HikAxProDataUpdateCoordinator, entry_id: str, remote_id: int
+    ) -> None:
+        super().__init__(coordinator)
+        self._entry_id = entry_id
+        self._remote_id = remote_id
+        self._attr_unique_id = f"{entry_id}-remote-{remote_id}-battery-low"
+        self.entity_id = build_entity_id(
+            BINARY_SENSOR_DOMAIN, coordinator.device_name, "remote", remote_id, "battery-low"
+        )
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        return _remote_info(self.coordinator, self._entry_id, self._remote_id)
+
+    @property
+    def is_on(self) -> bool | None:
+        remote = self.coordinator.remotes.get(self._remote_id)
+        return _REMOTE_BATTERY_LOW.get(remote.charge) if remote is not None else None
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.is_on is not None
 
 
 def register_peripheral_devices(
@@ -40,7 +91,7 @@ def register_peripheral_devices(
     coordinator: HikAxProDataUpdateCoordinator,
     entry_id: str,
 ) -> None:
-    """Register HA devices for keypads, repeaters, and extension modules."""
+    """Register HA devices for keypads, repeaters, extension modules, and remotes."""
     for kid, keypad in coordinator.keypads.items():
         device_registry.async_get_or_create(
             config_entry_id=entry_id,
@@ -74,6 +125,11 @@ def register_peripheral_devices(
             if extension.model
             else (extension.type or "Extension"),
             sw_version=extension.version,
+        )
+    for remote_id in coordinator.remotes:
+        device_registry.async_get_or_create(
+            config_entry_id=entry_id,
+            **_remote_info(coordinator, entry_id, remote_id),
         )
 
 
@@ -172,6 +228,11 @@ def build_peripheral_binary_sensors(
                 ],
             )
         )
+
+    entities.extend(
+        HikRemoteBattery(coordinator, entry_id, remote_id)
+        for remote_id in coordinator.remotes
+    )
     return entities
 
 
