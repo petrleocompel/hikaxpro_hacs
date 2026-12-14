@@ -1,6 +1,9 @@
 # Changelog
 
 ## v3.4.5
+BREAKING CHANGE: the zone Armed diagnostic (`binary_sensor`, device class lock) now shows Locked when the zone is armed and Unlocked when it is disarmed (#208).
+Automations, triggers, and templates that treated raw state `on` as armed must be reversed: `on` is Unlocked (disarmed), `off` is Locked (armed).
+
 - **fix**: zone Armed diagnostic uses the lock device class correctly — armed shows Locked, disarmed shows Unlocked (#208)
 
 ## v3.4.4
