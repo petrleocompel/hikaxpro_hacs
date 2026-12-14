@@ -74,6 +74,8 @@ class AccessModuleType(Enum):
     INPUT_MAIN_ZONE = "inputMainZone"
     TRANSMITTER = "transmitter"
     FOUR_WIRED_OUTPUT = "fourWiredOutput"
+    # DS-PM1-I8O2-WE 8-wired zone expander
+    EIGHT_WIRED_ZONE = "eightWiredZone"
     RS485_R3_WIRELESS_RECV = "RS485R3WirelessRecv"
 
 

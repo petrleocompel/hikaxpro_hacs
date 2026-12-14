@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import logging
 import sys
 from pathlib import Path
 
@@ -41,6 +42,13 @@ def test_access_module_type_rs485_r3_wireless_recv():
     assert (
         model.AccessModuleType("RS485R3WirelessRecv")
         is model.AccessModuleType.RS485_R3_WIRELESS_RECV
+    )
+
+
+def test_access_module_type_eight_wired_zone():
+    assert (
+        model.AccessModuleType("eightWiredZone")
+        is model.AccessModuleType.EIGHT_WIRED_ZONE
     )
 
 
@@ -276,6 +284,68 @@ def test_zone_config_rs485_r3_wireless_recv_related_keypad_list():
     assert cfg.module_type == "extendWireless"
     assert cfg.detector_type is model.DetectorType.INDOOR_DUAL_TECHNOLOGY_DETECTOR
     assert cfg.support_linkage_keypad_list == [1]
+
+
+def test_zone_status_eight_wired_zone(caplog):
+    """DS-PM1-I8O2-WE zone status uses accessModuleType eightWiredZone (#220)."""
+    payload = {
+        "id": 8,
+        "name": "Quarto 2",
+        "status": "online",
+        "sensorStatus": "normal",
+        "zoneAttrib": "wired",
+        "moduleType": "extendWired",
+        "accessModuleType": "eightWiredZone",
+        "moduleChannel": 1,
+        "relatedAccessModuleID": 2,
+        "tamperEvident": False,
+        "shielded": False,
+        "bypassed": False,
+        "armed": False,
+        "isArming": False,
+        "alarm": False,
+        "subSystemNo": 1,
+        "linkageSubSystem": [1],
+        "detectorType": "motionDetector",
+        "deviceNo": 14,
+        "abnormalOrNot": False,
+    }
+    with caplog.at_level(logging.WARNING, logger="hikvision_axpro.model"):
+        zone = model.Zone.from_dict(payload)
+    assert "Invalid accessModuleType" not in caplog.text
+    assert zone.id == 8
+    assert zone.name == "Quarto 2"
+    assert zone.module_channel == 1
+    assert zone.access_module_type is model.AccessModuleType.EIGHT_WIRED_ZONE
+    assert zone.module_type == "extendWired"
+    assert zone.related_access_module_id == 2
+    assert zone.zone_attrib is model.ZoneAttrib.WIRED
+
+
+def test_zone_config_eight_wired_zone(caplog):
+    """DS-PM1-I8O2-WE zone config uses accessModuleType eightWiredZone (#220)."""
+    payload = {
+        "id": 9,
+        "zoneName": "Quarto 1",
+        "detectorType": "motionDetector",
+        "zoneAttrib": "wired",
+        "moduleType": "extendWired",
+        "accessModuleType": "eightWiredZone",
+        "moduleChannel": 2,
+        "relatedAccessModuleID": 2,
+        "deviceNo": 14,
+    }
+    with caplog.at_level(logging.WARNING, logger="hikvision_axpro.model"):
+        cfg = model.ZoneConfig.from_dict(payload)
+    assert "Invalid accessModuleType" not in caplog.text
+    assert cfg.id == 9
+    assert cfg.zone_name == "Quarto 1"
+    assert cfg.module_channel == 2
+    assert cfg.access_module_type is model.AccessModuleType.EIGHT_WIRED_ZONE
+    assert cfg.module_type == "extendWired"
+    assert cfg.zone_attrib is model.ZoneAttrib.WIRED
+    assert cfg.device_no == 14
+    assert cfg.detector_type is model.DetectorType.MOTION_DETECTOR
 
 
 def test_relay_switch_conf_and_alarm_cfg_extras():
