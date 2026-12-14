@@ -1,8 +1,9 @@
 # AX Pro integration plan
 
 Baseline **3.4.4** (`5ba209d`) with **hikaxpro 2.3.1**.
-P0 is implemented in 3.4.5 with synthetic tests. Live verification is pending.
-The next step is remote battery status using data the coordinator already fetches.
+P0 is implemented in 3.4.5. Version 3.5.0 adds remote battery diagnostics,
+corrects the zone Armed display and preserves local output channel metadata.
+The new paths have synthetic coverage. Live verification is pending.
 
 ## Field evidence
 
@@ -66,32 +67,32 @@ panel shapes, missing and conflicting data, recovery, same-name panels and
 the six logical reads. Still verify the live standalone AC response, registry
 behavior and independent reloads on both panels.
 
-## P1 · Remote battery diagnostics
+## P1 · Remote battery diagnostics in 3.5.0
 
-[The parser](../custom_components/hikvision_axpro/model.py) already reads
-`ExDevStatus.RemoteList[].Remote`. The coordinator currently indexes outputs,
-sirens, keypads, repeaters and extensions. Add remotes to that path and follow
-[the peripheral registration pattern](../custom_components/hikvision_axpro/peripheral_entities.py).
+[The parser](../custom_components/hikvision_axpro/model.py) reads
+`ExDevStatus.RemoteList[].Remote` and skips malformed records individually.
+[Peripheral registration](../custom_components/hikvision_axpro/peripheral_entities.py)
+links each remote to its panel by config entry, device kind and remote ID.
+After setup, a coordinator listener adds previously unseen remotes on a
+successful refresh. Missing remotes retain their existing entities.
+The listener is removed on entry unload. No extra request is needed.
 
-- Key devices by config entry, peripheral kind and remote ID. Test two panels
-  with the same remote ID and two device kinds sharing an ID. Keep the device
-  linked to the panel. Use a neutral name if no display name is supplied.
-- Read `charge` from the existing response. UI chunk 13 distinguishes
-  `normal` and `lowPower`. The exports only establish that the field is a
-  string. Test both values, missing data and an unknown value. Show an
-  unavailable low-battery sensor for an unknown state.
-- Both samples omit `chargeValue` and `status` on remotes. Avoid fabricated
-  percentages and online state. Button assignments describe configuration.
-  They provide no evidence of button presses.
-- Cover B's empty `subSystemList`, optional `SelKey.outputNo` and missing
-  user association. Never expose usernames, key assignments or serial numbers
-  as entity attributes. Replace raw peripheral response logging with summary
-  logging, including error paths in `ExDevStatusResponse.from_dict`.
+The low-battery sensor uses the two values from UI chunk 13. `normal` means
+off and `lowPower` means on. Missing or unknown charge makes the sensor
+unavailable. The exports only establish the field type. Confirm the values
+against the panel UI before relying on them for notifications. Both samples
+omit `chargeValue` and `status`. Button assignments describe configuration
+and cannot establish button presses.
 
-**Acceptance** — remote sensors survive a refresh, a missing remote becomes
-unavailable, and existing output and repeater entities on B continue to update.
-Use a test fixture with one malformed remote to verify isolation from other
-peripherals. No dedicated remote request is needed.
+## Zone diagnostics and wired channels in 3.5.0
+
+- [Armed](../tests/test_zone_armed_diagnostic.py) uses the HA lock convention.
+  Update raw state checks following the [upgrade note](../README.md#zone-armed-diagnostic).
+  Existing entity IDs and the panel's original flag remain unchanged.
+- [M2H tests](../tests/test_local_wired_channels.py) cover a zone with
+  `accessModuleType=localTransmitter`, no model and no charge, a wireless PIR
+  and a relay. Output ID identifies the relay. The optional `moduleChannel`
+  can differ from that ID. A local channel alone creates no transmitter device.
 
 ## P2 · Reduce duplicate polling without losing fields
 
@@ -120,7 +121,7 @@ interval. Keep the original path available for firmware with partial responses.
 
 | Area | Next step | Decision criterion |
 | --- | --- | --- |
-| Local wired channels | Test B's zone without a model or battery and its output with `moduleChannel`. | Keep IDs stable. Never create a transmitter device from the channel type alone. |
+| Local wired channels | Compare B's existing entries against the UI after a reload. | Check stable IDs and absence of battery entities for the wired zone. |
 | Communication | Review `CommuniStatus.wired`, `wifi`, `mobile`, `cloud` and signal fields. | Confirm status vocabulary and units before assigning HA classes. Omit network names. |
 | Other peripherals | Collect synthetic examples based on populated reader, transmitter and output module lists. | Validate available fields per family before registering entities. |
 | Capability handling | Reuse the library's capability methods once published. | Cache at setup. Test missing, false and true separately. Both panels omit `isSptSirenCtrl`. |

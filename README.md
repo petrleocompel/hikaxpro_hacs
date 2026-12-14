@@ -29,6 +29,26 @@ For other questions checkout first [#FAQ](#faq) section. Otherwise, use [discuss
 - Wired magnetic contact sensor
 - Wireless Smoke Detector
 
+### Zone Armed diagnostic
+
+Starting with 3.5.0, the zone **Armed** binary sensor follows Home Assistant's
+lock device class. An armed zone reads **Locked** (`off`). A disarmed zone
+reads **Unlocked** (`on`). If the zone or its armed flag disappears during
+a refresh, the sensor becomes unavailable until valid data returns.
+
+**Before upgrading**, reverse any raw `on` and `off` checks for this specific
+diagnostic in triggers, conditions and templates. Use an explicit state
+check so that `unavailable` cannot be mistaken for either state. The alarm
+control panel, zone alarm and stay-away sensors keep their existing meanings.
+
+### Remote batteries
+
+Each detected key fob gets a low-battery diagnostic from the regular
+peripheral status response. `lowPower` turns it on and `normal` turns it off.
+An absent or unrecognized reading makes it unavailable. Key fobs first
+seen after setup are added on the next successful refresh. This check
+adds no polling requests and does not estimate a battery percentage.
+
 ### Attributes
 - Alarm
 - Armed

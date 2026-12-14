@@ -1,5 +1,12 @@
 # Changelog
 
+## v3.5.0
+- **breaking change**: the zone Armed diagnostic now reports `off` for Locked (armed) and `on` for Unlocked (disarmed). Reverse raw state checks for this sensor in automations, templates and triggers before upgrading (#226). Alarm panel states are unchanged.
+- **fix**: mark the Armed diagnostic unavailable if the zone or its armed flag disappears and recover on the next valid update.
+- **feat**: show a low-battery diagnostic for each detected remote using the existing peripheral status request.
+- **fix**: isolate malformed remote records and omit raw peripheral responses from diagnostics and errors.
+- **fix**: retain the optional local output channel in peripheral status without changing relay identifiers.
+
 ## v3.4.5
 - **fix**: read nested `AlarmHostStatus.HostStatus` and keep the host summary unavailable unless health is explicit
 - **feat**: add host fault-count and tamper diagnostics when the panel provides them
