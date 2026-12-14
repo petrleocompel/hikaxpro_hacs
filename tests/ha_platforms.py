@@ -47,6 +47,7 @@ class _BinarySensorDeviceClass:
 
 
 class _SensorDeviceClass:
+    HUMIDITY = "humidity"
     BATTERY = "battery"
     SIGNAL_STRENGTH = "signal_strength"
     TEMPERATURE = "temperature"
@@ -202,6 +203,11 @@ def _ha_stubs() -> dict[str, types.ModuleType]:
             SensorEntity=sensor_entity,
             SensorStateClass=_SensorStateClass,
         ),
+        "homeassistant.components.button": _module(
+            "homeassistant.components.button",
+            DOMAIN="button",
+            ButtonEntity=type("ButtonEntity", (_HaEntity,), {}),
+        ),
         "homeassistant.components.switch": _module(
             "homeassistant.components.switch",
             DOMAIN="switch",
@@ -209,7 +215,8 @@ def _ha_stubs() -> dict[str, types.ModuleType]:
             SwitchEntity=switch_entity,
         ),
         "homeassistant.config_entries": _module(
-            "homeassistant.config_entries", ConfigEntry=object
+            "homeassistant.config_entries", ConfigEntry=object,
+            ConfigEntryState=SimpleNamespace(LOADED="loaded"),
         ),
         "homeassistant.const": const,
         "homeassistant.core": _module(
@@ -219,7 +226,9 @@ def _ha_stubs() -> dict[str, types.ModuleType]:
         ),
         "homeassistant.exceptions": _module(
             "homeassistant.exceptions",
+            ConfigEntryError=type("ConfigEntryError", (Exception,), {}),
             ConfigEntryNotReady=type("ConfigEntryNotReady", (Exception,), {}),
+            ServiceValidationError=type("ServiceValidationError", (Exception,), {}),
         ),
         "homeassistant.helpers": helpers,
         "homeassistant.helpers.device_registry": device_registry,
@@ -270,5 +279,6 @@ def load_platforms():
             peripheral=importlib.import_module(f"{package}.peripheral_entities"),
             binary=importlib.import_module(f"{package}.binary_sensor"),
             sensor=importlib.import_module(f"{package}.sensor"),
+            button=importlib.import_module(f"{package}.button"),
             switch=importlib.import_module(f"{package}.switch"),
         )

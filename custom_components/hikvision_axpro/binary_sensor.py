@@ -210,7 +210,7 @@ class HikWirelessExtMagnetDetector(CoordinatorEntity, HikDevice, BinarySensorEnt
         super().__init__(coordinator)
         self.zone = zone
         self._ref_id = entry_id
-        self._attr_unique_id = f"{self.coordinator.device_name}-magnet-{zone.id}"
+        self._attr_unique_id = f"{entry_id}-magnet-{zone.id}"
         self._attr_icon = "mdi:magnet"
         self._attr_device_class = BinarySensorDeviceClass.SAFETY
         self._attr_has_entity_name = True
@@ -269,7 +269,7 @@ class HikMagneticContactDetector(CoordinatorEntity, HikDevice, BinarySensorEntit
         super().__init__(coordinator)
         self.zone = zone
         self._ref_id = entry_id
-        self._attr_unique_id = f"{self.coordinator.device_name}-magnet-{zone.id}"
+        self._attr_unique_id = f"{entry_id}-magnet-{zone.id}"
         self._attr_device_class = BinarySensorDeviceClass.SAFETY
         self._attr_has_entity_name = True
         self.entity_id = build_entity_id(
@@ -327,7 +327,7 @@ class HikMagnetShockDetector(CoordinatorEntity, HikDevice, BinarySensorEntity):
         super().__init__(coordinator)
         self.zone = zone
         self._ref_id = entry_id
-        self._attr_unique_id = f"{self.coordinator.device_name}-magnet-shock-{zone.id}"
+        self._attr_unique_id = f"{entry_id}-magnet-shock-{zone.id}"
         self._attr_device_class = BinarySensorDeviceClass.SAFETY
         self._attr_has_entity_name = True
         self.entity_id = build_entity_id(
@@ -394,7 +394,7 @@ class HikMagnetOpenDetector(CoordinatorEntity, HikDevice, BinarySensorEntity):
         super().__init__(coordinator)
         self.zone = zone
         self._ref_id = entry_id
-        self._attr_unique_id = f"{self.coordinator.device_name}-magnet-open-{zone.id}"
+        self._attr_unique_id = f"{entry_id}-magnet-open-{zone.id}"
         self._attr_device_class = BinarySensorDeviceClass.SAFETY
         self._attr_has_entity_name = True
         self.entity_id = build_entity_id(
@@ -461,7 +461,7 @@ class HikMagnetTiltDetector(CoordinatorEntity, HikDevice, BinarySensorEntity):
         super().__init__(coordinator)
         self.zone = zone
         self._ref_id = entry_id
-        self._attr_unique_id = f"{self.coordinator.device_name}-magnet-tilt-{zone.id}"
+        self._attr_unique_id = f"{entry_id}-magnet-tilt-{zone.id}"
         self._attr_device_class = BinarySensorDeviceClass.SAFETY
         self._attr_has_entity_name = True
         self.entity_id = build_entity_id(
@@ -528,7 +528,7 @@ class HikMotionDetector(CoordinatorEntity, HikDevice, BinarySensorEntity):
         super().__init__(coordinator)
         self.zone = zone
         self._ref_id = entry_id
-        self._attr_unique_id = f"{self.coordinator.device_name}-motion-{zone.id}"
+        self._attr_unique_id = f"{entry_id}-motion-{zone.id}"
         self._attr_device_class = BinarySensorDeviceClass.MOTION
         self._attr_has_entity_name = True
         self.entity_id = build_entity_id(
@@ -581,7 +581,7 @@ class HikTamperDetection(CoordinatorEntity, HikDevice, BinarySensorEntity):
         super().__init__(coordinator)
         self.zone = zone
         self._ref_id = entry_id
-        self._attr_unique_id = f"{self.coordinator.device_name}-tamper-{zone.id}"
+        self._attr_unique_id = f"{entry_id}-tamper-{zone.id}"
         self._attr_icon = "mdi:electric-switch"
         self._attr_device_class = BinarySensorDeviceClass.TAMPER
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
@@ -627,7 +627,7 @@ class HikBypassDetection(CoordinatorEntity, HikDevice, BinarySensorEntity):
         super().__init__(coordinator)
         self.zone = zone
         self._ref_id = entry_id
-        self._attr_unique_id = f"{self.coordinator.device_name}-bypass-{zone.id}"
+        self._attr_unique_id = f"{entry_id}-bypass-{zone.id}"
         self._attr_icon = "mdi:alarm-light-off"
         self._attr_device_class = BinarySensorDeviceClass.SAFETY
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
@@ -678,7 +678,7 @@ class HikArmedInfo(CoordinatorEntity, HikDevice, BinarySensorEntity):
         super().__init__(coordinator)
         self.zone = zone
         self._ref_id = entry_id
-        self._attr_unique_id = f"{self.coordinator.device_name}-armed-{zone.id}"
+        self._attr_unique_id = f"{entry_id}-armed-{zone.id}"
         self._attr_icon = "mdi:lock"
         self._attr_device_class = BinarySensorDeviceClass.LOCK
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
@@ -716,7 +716,7 @@ class HikAlarmInfo(CoordinatorEntity, HikDevice, BinarySensorEntity):
         super().__init__(coordinator)
         self.zone = zone
         self._ref_id = entry_id
-        self._attr_unique_id = f"{self.coordinator.device_name}-alarm-{zone.id}"
+        self._attr_unique_id = f"{entry_id}-alarm-{zone.id}"
         self._attr_icon = "mdi:alarm-light"
         self._attr_device_class = BinarySensorDeviceClass.LOCK
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
@@ -762,7 +762,7 @@ class HikStayAwayInfo(CoordinatorEntity, HikDevice, BinarySensorEntity):
         super().__init__(coordinator)
         self.zone = zone
         self._ref_id = entry_id
-        self._attr_unique_id = f"{self.coordinator.device_name}-stayaway-{zone.id}"
+        self._attr_unique_id = f"{entry_id}-stayaway-{zone.id}"
         self._attr_icon = "mdi:shield-lock-outline"
         self._attr_device_class = BinarySensorDeviceClass.LOCK
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
@@ -808,7 +808,7 @@ class HikIsViaRepeaterInfo(CoordinatorEntity, HikDevice, BinarySensorEntity):
         super().__init__(coordinator)
         self.zone = zone
         self._ref_id = entry_id
-        self._attr_unique_id = f"{self.coordinator.device_name}-isviarepeater-{zone.id}"
+        self._attr_unique_id = f"{entry_id}-isviarepeater-{zone.id}"
         self._attr_icon = "mdi:google-circles-extended"
         self._attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
@@ -854,7 +854,7 @@ class HikBinaryBatteryInfo(CoordinatorEntity, HikDevice, BinarySensorEntity):
         super().__init__(coordinator)
         self.zone = zone
         self._ref_id = entry_id
-        self._attr_unique_id = f"{self.coordinator.device_name}-battery-low-{zone.id}"
+        self._attr_unique_id = f"{entry_id}-battery-low-{zone.id}"
         self._attr_icon = "mdi:battery"
         self._attr_device_class = BinarySensorDeviceClass.BATTERY
         self._attr_entity_category = EntityCategory.DIAGNOSTIC

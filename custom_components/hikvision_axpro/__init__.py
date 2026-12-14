@@ -2,6 +2,7 @@
 
 import asyncio
 from asyncio import timeout
+from collections.abc import Mapping
 import contextlib
 from datetime import timedelta
 import logging
@@ -14,9 +15,7 @@ from homeassistant.components.alarm_control_panel import (
     SCAN_INTERVAL,
     AlarmControlPanelState,
 )
-from homeassistant.components.binary_sensor import BinarySensorDeviceClass
-from homeassistant.components.sensor import DOMAIN as SENSOR_DOMAIN
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import (
     ATTR_CODE_FORMAT,
     CONF_CODE,
@@ -29,8 +28,7 @@ from homeassistant.const import (
     Platform,
 )
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryNotReady
-import homeassistant.helpers.device_registry as dr
+from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady, ServiceValidationError
 import homeassistant.helpers.entity_registry as er
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -38,6 +36,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from .const import (
     ALLOW_SUBSYSTEMS,
     AUTO_BYPASS_ON_ARM,
+    CONFIG_ENTRY_VERSION,
     DATA_COORDINATOR,
     DOMAIN,
     ENABLE_DEBUG_OUTPUT,
@@ -68,6 +67,7 @@ from .model import (
     ZonesResponse,
     combined_alarm_state,
 )
+from .registry_migration import is_obsolete_zone_sensor, migrate_unique_ids
 
 
 def _collect_remotes(ex_dev_status: ExDevStatus | None) -> dict[int, Remote]:
@@ -115,41 +115,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigEntry):
         await asyncio.gather(*reload_tasks)
 
     async def _handle_purge(service):
-        """Handle purge of unwanted entitites."""
-        _LOGGER.info("Service %s.purge called: destroying old entities", DOMAIN)
-        dregistry: dr.DeviceRegistry = dr.async_get(hass)
-        eregistry: er.EntityRegistry = er.async_get(hass)
-
-        current_entries = hass.config_entries.async_entries(DOMAIN)
-        for config in current_entries:
-            devices = dregistry.devices.get_devices_for_config_entry_id(config.entry_id)
-            entities: list[er.RegistryEntry] = []
-            for device in devices:
-                device_ent = eregistry.entities.get_entries_for_device_id(
-                    device.id, True
-                )
-                entities.extend(device_ent)
-
-            invalid_binary_sensors_as_sensor_unique_id_parts = [
-                "-magnet-",
-                "-magnet-shock-",
-                "-magnet-open-",
-                "-magnet-tilt-",
-                "-tamper-",
-                "-bypass-",
-                "-armed-",
-                "-alarm-",
-                "-stayaway-",
-                "-isviarepeater-",
-                "-battery-low-",
-            ]
-            for entity in entities:
-                if entity.domain == SENSOR_DOMAIN and any(
-                    sub_string in entity.unique_id
-                    for sub_string in invalid_binary_sensors_as_sensor_unique_id_parts
-                ):
-                    _LOGGER.info("Service %s.purge: removing entity", entity.entity_id)
-                    eregistry.async_remove(entity.entity_id)
+        """Remove only obsolete AX Pro zone sensors owned by configured entries."""
+        registry = er.async_get(hass)
+        for config in hass.config_entries.async_entries(DOMAIN):
+            for row in er.async_entries_for_config_entry(registry, config.entry_id):
+                if is_obsolete_zone_sensor(row, config.entry_id):
+                    registry.async_remove(row.entity_id)
 
     async_register_admin_service(
         hass,
@@ -221,18 +192,46 @@ async def async_setup(hass: HomeAssistant, config: ConfigEntry):
 def _coordinator_for_service(
     hass: HomeAssistant, call
 ) -> "HikAxProDataUpdateCoordinator":
-    """Resolve coordinator from optional config_entry_id or the first entry."""
-    entry_id = call.data.get("config_entry_id")
-    if entry_id is None:
-        entries = hass.config_entries.async_entries(DOMAIN)
+    """Resolve one configured, fully loaded panel without guessing its identity."""
+    entries = {entry.entry_id: entry for entry in hass.config_entries.async_entries(DOMAIN)}
+    if "config_entry_id" not in call.data:
         if not entries:
-            raise ValueError("No hikvision_axpro config entries")
-        entry_id = entries[0].entry_id
-    return hass.data[DOMAIN][entry_id][DATA_COORDINATOR]
+            raise ServiceValidationError("No AX Pro panel is configured.")
+        if len(entries) != 1:
+            raise ServiceValidationError("Specify config_entry_id when multiple panels are configured.")
+        entry = next(iter(entries.values()))
+    else:
+        entry_id = call.data["config_entry_id"]
+        if not isinstance(entry_id, str) or not entry_id.strip():
+            raise ServiceValidationError("Provide a non-empty config_entry_id.")
+        if entry_id not in entries:
+            raise ServiceValidationError("Unknown AX Pro config_entry_id.")
+        entry = entries[entry_id]
+
+    entry_data = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    coordinator = entry_data.get(DATA_COORDINATOR) if isinstance(entry_data, Mapping) else None
+    if entry.state is not ConfigEntryState.LOADED or coordinator is None:
+        raise ServiceValidationError("The selected AX Pro panel is not loaded.")
+    return coordinator
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Migrate the local registry before any platform registers its entities."""
+    if entry.version == CONFIG_ENTRY_VERSION:
+        return True
+    if entry.version != 1 or not migrate_unique_ids(hass, entry):
+        return False
+    hass.config_entries.async_update_entry(entry, version=CONFIG_ENTRY_VERSION, minor_version=1)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up hikvision_axpro from a config entry."""
+    # HA persists config entries and registry rows on separate schedules.
+    # Recover if only the schema change reached disk before an interruption.
+    if not migrate_unique_ids(hass, entry):
+        raise ConfigEntryError("Conflicting AX Pro entity IDs. Check the registry before retrying.")
+
     host = entry.data[CONF_HOST]
     username = entry.data[CONF_USERNAME]
     password = entry.data[CONF_PASSWORD]
@@ -259,6 +258,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     except (TimeoutError, ConnectionError, RequestsConnectionError) as ex:
         raise ConfigEntryNotReady from ex
 
+    if not isinstance(mac, str) or not mac.strip():
+        raise ConfigEntryNotReady("Panel interface identity is unavailable")
+
     coordinator = HikAxProDataUpdateCoordinator(
         hass,
         axpro,
@@ -276,12 +278,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             await hass.async_add_executor_job(coordinator.init_device)
     except (TimeoutError, ConnectionError, RequestsConnectionError) as ex:
         raise ConfigEntryNotReady from ex
-    hass.data.setdefault(DOMAIN, {})
-    hass.data[DOMAIN][entry.entry_id] = {DATA_COORDINATOR: coordinator}
-
     migrate_invalid_entity_ids(hass, entry)
 
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    hass.data.setdefault(DOMAIN, {})
+    hass.data[DOMAIN][entry.entry_id] = {DATA_COORDINATOR: coordinator}
+    try:
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    except (Exception, asyncio.CancelledError):
+        hass.data[DOMAIN].pop(entry.entry_id, None)
+        raise
 
     return True
 
@@ -303,21 +308,21 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
     device_info: dict | None = None
     device_model: str | None = None
     device_name: str | None = None
-    sub_systems: dict[int, SubSys] = {}
+    sub_systems: dict[int, SubSys]
     """ Zones aka devices """
-    devices: dict[int, ZoneConfig] = {}
-    relays: dict[int, RelaySwitchConf] = {}
-    relays_status: dict[int, OutputStatusFull] = {}
-    sirens: dict[int, Siren] = {}
-    keypads: dict[int, Keypad] = {}
-    repeaters: dict[int, Repeater] = {}
-    extensions: dict[int, ExtensionModule] = {}
+    devices: dict[int, ZoneConfig]
+    relays: dict[int, RelaySwitchConf]
+    relays_status: dict[int, OutputStatusFull]
+    sirens: dict[int, Siren]
+    keypads: dict[int, Keypad]
+    repeaters: dict[int, Repeater]
+    extensions: dict[int, ExtensionModule]
     remotes: dict[int, Remote]
     host_status: dict | None = None
     host_status_node: dict | None = None
     ac_power_status: dict | None = None
-    hub_batteries: list[dict] = []
-    siren_control_supported: dict[int, bool] = {}
+    hub_batteries: list[dict]
+    siren_control_supported: dict[int, bool]
     host_control_cap: dict | None = None
     one_key_alarm_supported: bool | None = None
     siren_ctrl_supported: bool | None = None
@@ -349,6 +354,10 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         self.code = code
         self.use_sub_systems = use_sub_systems
         self.auto_bypass_on_arm = auto_bypass_on_arm
+        self.sub_systems = {}
+        self.devices = {}
+        self.relays = {}
+        self.relays_status = {}
         self.sirens = {}
         self.keypads = {}
         self.repeaters = {}

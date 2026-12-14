@@ -18,10 +18,11 @@ bypass_zone:
           mode: box
     config_entry_id:
       name: Config entry ID
-      description: Optional when multiple panels are configured
+      description: Choose a loaded panel. Required when more than one panel is configured.
       required: false
       selector:
-        text:
+        config_entry:
+          integration: hikvision_axpro
 recover_bypass_zone:
   name: Recover bypass zone
   description: Clear bypass on a zone
@@ -36,10 +37,11 @@ recover_bypass_zone:
           mode: box
     config_entry_id:
       name: Config entry ID
-      description: Optional when multiple panels are configured
+      description: Choose a loaded panel. Required when more than one panel is configured.
       required: false
       selector:
-        text:
+        config_entry:
+          integration: hikvision_axpro
 arm_away_with_bypass:
   name: Arm away with bypass
   description: Bypass open/triggered zones then arm away
@@ -54,9 +56,11 @@ arm_away_with_bypass:
           mode: box
     config_entry_id:
       name: Config entry ID
+      description: Choose a loaded panel. Required when more than one panel is configured.
       required: false
       selector:
-        text:
+        config_entry:
+          integration: hikvision_axpro
 arm_home_with_bypass:
   name: Arm home with bypass
   description: Bypass open/triggered zones then arm stay/home
@@ -71,9 +75,11 @@ arm_home_with_bypass:
           mode: box
     config_entry_id:
       name: Config entry ID
+      description: Choose a loaded panel. Required when more than one panel is configured.
       required: false
       selector:
-        text:
+        config_entry:
+          integration: hikvision_axpro
 control_siren:
   name: Control siren
   description: Open or close a siren when the panel supports local siren control
@@ -93,9 +99,11 @@ control_siren:
         boolean:
     config_entry_id:
       name: Config entry ID
+      description: Choose a loaded panel. Required when more than one panel is configured.
       required: false
       selector:
-        text:
+        config_entry:
+          integration: hikvision_axpro
 one_key_alarm:
   name: One-key alarm
   description: >
@@ -111,6 +119,8 @@ one_key_alarm:
         boolean:
     config_entry_id:
       name: Config entry ID
+      description: Choose a loaded panel. Required when more than one panel is configured.
       required: false
       selector:
-        text:
+        config_entry:
+          integration: hikvision_axpro

@@ -391,7 +391,7 @@ def test_local_wired_channel_stays_a_zone_and_a_relay_across_refresh() -> None:
     assert len(switches) == 1
     relay_entity = switches[0]
     assert isinstance(relay_entity, switch_mod.HikRelaySwitch)
-    assert relay_entity._attr_unique_id == f"{DEVICE_NAME}-relay-{OUTPUT_ID}"
+    assert relay_entity._attr_unique_id == f"{ENTRY_ID}-relay-{OUTPUT_ID}"
     assert relay_entity._attr_device_info["identifiers"] == _relay_ident()
     assert relay_entity._attr_is_on is True
 
@@ -433,9 +433,9 @@ def test_local_wired_channel_stays_a_zone_and_a_relay_across_refresh() -> None:
         for entity in binary
     )
     assert _battery_unique_ids(sensors + binary) == {
-        f"{DEVICE_NAME}-battery-{WIRELESS_ZONE_ID}",
-        f"{DEVICE_NAME}-charge-{WIRELESS_ZONE_ID}",
-        f"{DEVICE_NAME}-battery-low-{WIRELESS_ZONE_ID}",
+        f"{ENTRY_ID}-battery-{WIRELESS_ZONE_ID}",
+        f"{ENTRY_ID}-charge-{WIRELESS_ZONE_ID}",
+        f"{ENTRY_ID}-battery-low-{WIRELESS_ZONE_ID}",
     }
 
     created = {
@@ -500,15 +500,15 @@ def test_local_wired_channel_stays_a_zone_and_a_relay_across_refresh() -> None:
 
     assert local_alarm.zone.id == LOCAL_ZONE_ID
     assert local_alarm.device_info["identifiers"] == _zone_ident(LOCAL_ZONE_ID)
-    assert local_alarm._attr_unique_id == f"{DEVICE_NAME}-alarm-{LOCAL_ZONE_ID}"
+    assert local_alarm._attr_unique_id == f"{ENTRY_ID}-alarm-{LOCAL_ZONE_ID}"
     assert local_alarm.is_on is False
     assert wireless_battery.device_info["identifiers"] == _zone_ident(WIRELESS_ZONE_ID)
-    assert wireless_battery._attr_unique_id == f"{DEVICE_NAME}-battery-{WIRELESS_ZONE_ID}"
+    assert wireless_battery._attr_unique_id == f"{ENTRY_ID}-battery-{WIRELESS_ZONE_ID}"
     assert wireless_battery._attr_native_value == 41
     assert wireless_motion.is_on is True
-    assert wireless_motion._attr_unique_id == f"{DEVICE_NAME}-motion-{WIRELESS_ZONE_ID}"
+    assert wireless_motion._attr_unique_id == f"{ENTRY_ID}-motion-{WIRELESS_ZONE_ID}"
     assert relay_entity._attr_is_on is False
-    assert relay_entity._attr_unique_id == f"{DEVICE_NAME}-relay-{OUTPUT_ID}"
+    assert relay_entity._attr_unique_id == f"{ENTRY_ID}-relay-{OUTPUT_ID}"
     assert relay_entity._attr_device_info["identifiers"] == _relay_ident()
 
     sensors_again, binary_again, switches_again = _setup(coordinator, registry)
@@ -532,7 +532,7 @@ def test_local_wired_channel_stays_a_zone_and_a_relay_across_refresh() -> None:
         for entity in binary_again
     )
     assert len(switches_again) == 1
-    assert switches_again[0]._attr_unique_id == f"{DEVICE_NAME}-relay-{OUTPUT_ID}"
+    assert switches_again[0]._attr_unique_id == f"{ENTRY_ID}-relay-{OUTPUT_ID}"
     assert switches_again[0]._attr_device_info["identifiers"] == _relay_ident()
     assert switches_again[0]._attr_is_on is False
     assert _battery_unique_ids(sensors_again + binary_again) == _battery_unique_ids(

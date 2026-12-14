@@ -268,7 +268,7 @@ class HikSirenBinary(HikSirenEntity, BinarySensorEntity):
         self._key = key
         self._value_fn = value_fn
         self._attr_unique_id = (
-            f"{coordinator.device_name}-siren-{self.siren_id}-{key}"
+            f"{entry_id}-siren-{self.siren_id}-{key}"
         )
         self._attr_name = name
         self._attr_has_entity_name = True
@@ -330,7 +330,7 @@ class HikSirenSensor(HikSirenEntity, SensorEntity):
             SensorDeviceClass.SIGNAL_STRENGTH,
         )
         self._attr_unique_id = (
-            f"{coordinator.device_name}-siren-{self.siren_id}-{key}"
+            f"{entry_id}-siren-{self.siren_id}-{key}"
         )
         self._attr_name = name
         self._attr_has_entity_name = True

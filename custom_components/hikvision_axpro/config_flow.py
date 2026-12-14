@@ -21,7 +21,14 @@ from homeassistant.const import (
 )
 from homeassistant.components.alarm_control_panel import SCAN_INTERVAL
 
-from .const import DOMAIN, USE_CODE_ARMING, ALLOW_SUBSYSTEMS, ENABLE_DEBUG_OUTPUT, AUTO_BYPASS_ON_ARM
+from .const import (
+    ALLOW_SUBSYSTEMS,
+    AUTO_BYPASS_ON_ARM,
+    CONFIG_ENTRY_VERSION,
+    DOMAIN,
+    ENABLE_DEBUG_OUTPUT,
+    USE_CODE_ARMING,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -134,7 +141,7 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
 class AxProConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow for hikvision_axpro."""
 
-    VERSION = 1
+    VERSION = CONFIG_ENTRY_VERSION
 
     @staticmethod
     @callback
@@ -204,8 +211,6 @@ class AxProOptionsFlowHandler(config_entries.OptionsFlow):
             _LOGGER.exception("Unexpected exception")
             errors["base"] = "unknown"
         else:
-            _LOGGER.debug("Saving options %s %s",info["title"], user_input)
-
             self.hass.config_entries.async_update_entry(
                 self.config_entry,
                 data=user_input,

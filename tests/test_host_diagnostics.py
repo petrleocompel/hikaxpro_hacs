@@ -233,7 +233,8 @@ def _ha_stubs() -> dict[str, types.ModuleType]:
             SensorStateClass=_SensorStateClass,
         ),
         "homeassistant.config_entries": _module(
-            "homeassistant.config_entries", ConfigEntry=object
+            "homeassistant.config_entries", ConfigEntry=object,
+            ConfigEntryState=SimpleNamespace(LOADED="loaded"),
         ),
         "homeassistant.const": const,
         "homeassistant.core": _module(
@@ -243,7 +244,9 @@ def _ha_stubs() -> dict[str, types.ModuleType]:
         ),
         "homeassistant.exceptions": _module(
             "homeassistant.exceptions",
+            ConfigEntryError=type("ConfigEntryError", (Exception,), {}),
             ConfigEntryNotReady=type("ConfigEntryNotReady", (Exception,), {}),
+            ServiceValidationError=type("ServiceValidationError", (Exception,), {}),
         ),
         "homeassistant.helpers": helpers,
         "homeassistant.helpers.device_registry": device_registry,
@@ -505,8 +508,8 @@ def test_entity_ids_survive_reload_and_new_diagnostics_are_separate() -> None:
     assert first_ids == {(item.unique_id, item.entity_id) for item in second}
 
     by_unique_id = _by_unique_id(first)
-    assert by_unique_id["AX PRO-host-status"].entity_id == "sensor.ax_pro_host_status"
-    assert by_unique_id["AX PRO-ac-power"].entity_id == "binary_sensor.ax_pro_ac_power"
+    assert by_unique_id["entry-1-host-status"].entity_id == "sensor.ax_pro_host_status"
+    assert by_unique_id["entry-1-ac-power"].entity_id == "binary_sensor.ax_pro_ac_power"
     assert (
         by_unique_id["entry-1-host-fault-count"].entity_id
         == "sensor.ax_pro_host_fault_count"
@@ -516,8 +519,8 @@ def test_entity_ids_survive_reload_and_new_diagnostics_are_separate() -> None:
         == "binary_sensor.ax_pro_host_tamper"
     )
     for item in (
-        by_unique_id["AX PRO-host-status"],
-        by_unique_id["AX PRO-ac-power"],
+        by_unique_id["entry-1-host-status"],
+        by_unique_id["entry-1-ac-power"],
         by_unique_id["entry-1-host-fault-count"],
         by_unique_id["entry-1-host-tamper"],
     ):
@@ -549,14 +552,14 @@ def test_optional_fields_disappear_without_raising() -> None:
     coordinator.ac_power_status = {"ACPowerStatus": {"connect": "unexpected"}}
     for item in (*sensors.values(), *binary.values()):
         item._handle_coordinator_update()
-    assert sensors["AX PRO-host-status"].native_value is None
-    assert sensors["AX PRO-host-status"].available is False
+    assert sensors["entry-1-host-status"].native_value is None
+    assert sensors["entry-1-host-status"].available is False
     assert sensors["entry-1-host-fault-count"].native_value is None
     assert sensors["entry-1-host-fault-count"].available is False
     assert binary["entry-1-host-tamper"].is_on is None
     assert binary["entry-1-host-tamper"].available is False
-    assert binary["AX PRO-ac-power"].is_on is None
-    assert binary["AX PRO-ac-power"].available is False
+    assert binary["entry-1-ac-power"].is_on is None
+    assert binary["entry-1-ac-power"].available is False
     assert "BatteryList" in coordinator.host_status["AlarmHostStatus"]
     assert "CommuniStatus" in coordinator.host_status["AlarmHostStatus"]
 

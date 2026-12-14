@@ -446,12 +446,12 @@ def test_same_name_panels_keep_separate_devices_and_existing_ids(caplog) -> None
     assert sensors_b[1].device_info["via_device"] == (loaded.const.DOMAIN, MAC_B)
 
     binaries = _by_unique_id(_binaries(coord_a, ENTRY_A))
-    repeater_low = binaries[f"{DEVICE_NAME}-repeater-1-battery-low"]
-    assert repeater_low.unique_id == f"{DEVICE_NAME}-repeater-1-battery-low"
-    assert not repeater_low.unique_id.startswith(ENTRY_A)
+    repeater_low = binaries[f"{ENTRY_A}-repeater-1-battery-low"]
+    assert repeater_low.unique_id == f"{ENTRY_A}-repeater-1-battery-low"
+    assert repeater_low.unique_id.startswith(f"{ENTRY_A}-")
     sensors = loaded.peripheral.build_peripheral_sensors(coord_a, ENTRY_A)
     repeater_battery = next(
-        item for item in sensors if item.unique_id == f"{DEVICE_NAME}-repeater-1-battery"
+        item for item in sensors if item.unique_id == f"{ENTRY_A}-repeater-1-battery"
     )
     _push([repeater_low, repeater_battery])
     assert repeater_low.is_on is False
@@ -472,7 +472,7 @@ def test_same_name_panels_keep_separate_devices_and_existing_ids(caplog) -> None
         loaded.coordinator.RelaySwitchConf(id=5, name="Hall output"),
         ENTRY_A,
     )
-    assert relay.unique_id == f"{DEVICE_NAME}-relay-5"
+    assert relay.unique_id == f"{ENTRY_A}-relay-5"
     relay._handle_coordinator_update()
     assert relay.is_on is False
     assert all("-remote-" not in (item.unique_id or "") for item in sensors)

@@ -423,7 +423,7 @@ class HikPeripheralBinary(CoordinatorEntity, BinarySensorEntity):
         self._device_id = device_id
         self._get = get
         self._value_fn = value_fn
-        self._attr_unique_id = f"{coordinator.device_name}-{kind}-{device_id}-{key}"
+        self._attr_unique_id = f"{entry_id}-{kind}-{device_id}-{key}"
         self._attr_name = name
         self._attr_has_entity_name = True
         self._attr_device_class = device_class
@@ -493,7 +493,7 @@ class HikPeripheralSensor(CoordinatorEntity, SensorEntity):
             SensorDeviceClass.TEMPERATURE,
             SensorDeviceClass.SIGNAL_STRENGTH,
         )
-        self._attr_unique_id = f"{coordinator.device_name}-{kind}-{device_id}-{key}"
+        self._attr_unique_id = f"{entry_id}-{kind}-{device_id}-{key}"
         self._attr_name = name
         self._attr_has_entity_name = True
         if device_class is not None:

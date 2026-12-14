@@ -137,7 +137,7 @@ class HikTemperature(CoordinatorEntity, HikDevice, SensorEntity):
         super().__init__(coordinator)
         self.zone = zone
         self._ref_id = entry_id
-        self._attr_unique_id = f"{self.coordinator.device_name}-temp-{zone.id}"
+        self._attr_unique_id = f"{entry_id}-temp-{zone.id}"
         self._attr_icon = "mdi:thermometer"
         # self._attr_name = f"{self.zone.name} Temperature"
         self._attr_device_class = SensorDeviceClass.TEMPERATURE
@@ -178,7 +178,7 @@ class HikHumidity(CoordinatorEntity, HikDevice, SensorEntity):
         super().__init__(coordinator)
         self.zone = zone
         self._ref_id = entry_id
-        self._attr_unique_id = f"{self.coordinator.device_name}-humid-{zone.id}"
+        self._attr_unique_id = f"{entry_id}-humid-{zone.id}"
         self._attr_icon = "mdi:cloud-percent"
         # self._attr_name = f"{self.zone.name} Humidity"
         self._attr_device_class = SensorDeviceClass.HUMIDITY
@@ -219,7 +219,7 @@ class HikBatteryInfo(CoordinatorEntity, HikDevice, SensorEntity):
         super().__init__(coordinator)
         self.zone = zone
         self._ref_id = entry_id
-        self._attr_unique_id = f"{self.coordinator.device_name}-battery-{zone.id}"
+        self._attr_unique_id = f"{entry_id}-battery-{zone.id}"
         self._attr_icon = "mdi:battery"
         self._attr_native_unit_of_measurement = PERCENTAGE
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
@@ -264,7 +264,7 @@ class HikChargeStatus(CoordinatorEntity, HikDevice, SensorEntity):
         super().__init__(coordinator)
         self.zone = zone
         self._ref_id = entry_id
-        self._attr_unique_id = f"{self.coordinator.device_name}-charge-{zone.id}"
+        self._attr_unique_id = f"{entry_id}-charge-{zone.id}"
         self._attr_icon = "mdi:battery-heart-variant"
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
         self._attr_has_entity_name = True
@@ -304,7 +304,7 @@ class HikSignalInfo(CoordinatorEntity, HikDevice, SensorEntity):
         super().__init__(coordinator)
         self.zone = zone
         self._ref_id = entry_id
-        self._attr_unique_id = f"{self.coordinator.device_name}-signal-{zone.id}"
+        self._attr_unique_id = f"{entry_id}-signal-{zone.id}"
         self._attr_icon = "mdi:signal"
         self._attr_device_class = SensorDeviceClass.SIGNAL_STRENGTH
         self._attr_native_unit_of_measurement = SIGNAL_STRENGTH_DECIBELS_MILLIWATT
@@ -345,7 +345,7 @@ class HikStatusInfo(CoordinatorEntity, HikDevice, SensorEntity):
         super().__init__(coordinator)
         self.zone = zone
         self._ref_id = entry_id
-        self._attr_unique_id = f"{self.coordinator.device_name}-status-{zone.id}"
+        self._attr_unique_id = f"{entry_id}-status-{zone.id}"
         self._attr_has_entity_name = True
         self.entity_id = build_entity_id(
             SENSOR_DOMAIN, coordinator.device_name, "status", zone.id

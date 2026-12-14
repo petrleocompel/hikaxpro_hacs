@@ -94,7 +94,7 @@ class HikAcPowerBinary(HikPanelEntity, BinarySensorEntity):
         self, coordinator: HikAxProDataUpdateCoordinator, entry_id: str
     ) -> None:
         super().__init__(coordinator, entry_id)
-        self._attr_unique_id = f"{coordinator.device_name}-ac-power"
+        self._attr_unique_id = f"{entry_id}-ac-power"
         self._attr_name = "AC power"
         self._attr_has_entity_name = True
         self._attr_device_class = BinarySensorDeviceClass.POWER
@@ -121,7 +121,7 @@ class HikHostStatusSensor(HikPanelEntity, SensorEntity):
         self, coordinator: HikAxProDataUpdateCoordinator, entry_id: str
     ) -> None:
         super().__init__(coordinator, entry_id)
-        self._attr_unique_id = f"{coordinator.device_name}-host-status"
+        self._attr_unique_id = f"{entry_id}-host-status"
         self._attr_name = "Host status"
         self._attr_has_entity_name = True
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
@@ -210,7 +210,7 @@ class HikHubBatteryPercent(HikPanelEntity, SensorEntity):
     ) -> None:
         super().__init__(coordinator, entry_id)
         self._battery_id = battery_id
-        self._attr_unique_id = f"{coordinator.device_name}-hub-battery-{battery_id}"
+        self._attr_unique_id = f"{entry_id}-hub-battery-{battery_id}"
         self._attr_name = (
             "Hub battery" if battery_id in (0, 1) else f"Hub battery {battery_id}"
         )
@@ -249,7 +249,7 @@ class HikHubBatteryStatus(HikPanelEntity, SensorEntity):
         super().__init__(coordinator, entry_id)
         self._battery_id = battery_id
         self._attr_unique_id = (
-            f"{coordinator.device_name}-hub-battery-status-{battery_id}"
+            f"{entry_id}-hub-battery-status-{battery_id}"
         )
         self._attr_name = (
             "Hub battery status"
@@ -284,7 +284,7 @@ class HikHubBatteryVoltage(HikPanelEntity, SensorEntity):
         super().__init__(coordinator, entry_id)
         self._battery_id = battery_id
         self._attr_unique_id = (
-            f"{coordinator.device_name}-hub-battery-voltage-{battery_id}"
+            f"{entry_id}-hub-battery-voltage-{battery_id}"
         )
         self._attr_name = (
             "Hub battery voltage"

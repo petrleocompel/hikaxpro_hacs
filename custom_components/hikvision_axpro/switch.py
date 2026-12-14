@@ -79,7 +79,7 @@ class HikRelaySwitch(CoordinatorEntity, SwitchEntity):
         super().__init__(coordinator)
         self.switch = switch
         self._ref_id = entry_id
-        self._attr_unique_id = f"{self.coordinator.device_name}-relay-{switch.id}"
+        self._attr_unique_id = f"{entry_id}-relay-{switch.id}"
         self.entity_id = build_entity_id(
             SWITCH_DOMAIN, coordinator.device_name, "relay", switch.id
         )
@@ -155,7 +155,7 @@ class HikSirenSwitch(CoordinatorEntity, SwitchEntity):
         self._ref_id = entry_id
         siren = coordinator.sirens.get(siren_id)
         name = (siren.name if siren else None) or f"Siren {siren_id}"
-        self._attr_unique_id = f"{coordinator.device_name}-siren-control-{siren_id}"
+        self._attr_unique_id = f"{entry_id}-siren-control-{siren_id}"
         self._attr_name = "Control"
         self._attr_has_entity_name = True
         self._attr_device_class = SwitchDeviceClass.SWITCH

@@ -44,7 +44,7 @@ def test_id_zero_lock_polarity_leaves_raw_armed_unchanged() -> None:
     coordinator = _coordinator({0: zone}, last_update_success=True)
     entity = _entity(zone, coordinator)
 
-    assert entity._attr_unique_id == "AX Hub-armed-0"
+    assert entity._attr_unique_id == "entry-armed-0"
     assert entity.entity_id == "binary_sensor.ax_hub_armed_0"
     assert entity._attr_device_class == binary_sensor.BinarySensorDeviceClass.LOCK
 

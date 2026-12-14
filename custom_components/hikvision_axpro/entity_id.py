@@ -59,22 +59,25 @@ def migrate_invalid_entity_ids(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Rename registry entries whose object_id is not a valid HA slug."""
     registry = er.async_get(hass)
     for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if entity.platform != entry.domain or entity.config_entry_id != entry.entry_id:
+            continue
         if not has_invalid_object_id_chars(entity.entity_id):
             continue
 
-        domain, object_id = entity.entity_id.split(".", 1)
+        domain, _, object_id = entity.entity_id.partition(".")
+        if not object_id:
+            _LOGGER.warning("Skipping malformed entity ID during AX Pro registry repair")
+            continue
         new_object_id = normalized_object_id(object_id)
         new_entity_id = f"{domain}.{new_object_id}"
 
         if new_entity_id == entity.entity_id:
             continue
 
-        if registry.async_get(new_entity_id) is not None:
-            # Avoid clobbering an existing entity; append a short unique suffix.
-            new_entity_id = f"{domain}.{new_object_id}_{entity.unique_id[-6:]}"
-            new_entity_id = (
-                f"{domain}.{normalized_object_id(new_entity_id.split('.', 1)[1])}"
-            )
+        index = 2
+        while registry.async_get(new_entity_id) is not None:
+            new_entity_id = f"{domain}.{new_object_id}_{index}"
+            index += 1
 
         _LOGGER.info(
             "Migrating invalid entity_id %s -> %s", entity.entity_id, new_entity_id

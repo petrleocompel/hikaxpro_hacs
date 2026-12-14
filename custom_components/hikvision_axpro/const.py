@@ -3,6 +3,7 @@
 from typing import Final
 
 DOMAIN: Final[str] = "hikvision_axpro"
+CONFIG_ENTRY_VERSION: Final = 2
 
 DATA_COORDINATOR: Final[str] = "hikaxpro"
 
