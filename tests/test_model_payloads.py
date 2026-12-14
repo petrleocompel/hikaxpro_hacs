@@ -512,6 +512,91 @@ def test_relay_status_is_on_accepts_string_and_enum():
     assert model.relay_status_is_on(output.status) is True
 
 
+# DS-PM1-O1H-WE wall switch from issue 96 (exDevStatus, 2024-02-06).
+# Output.id is 0; the parent OutputMod id is 1 and is not the relay id.
+# accessModuleType is absent. relayMode is not in this status payload.
+WALL_SWITCH_OUTPUT = {
+    "id": 0,
+    "name": "Реле насос вода",
+    "status": "on",
+    "charge": "normal",
+    "chargeValue": 100,
+    "linkage": "manualCtrl",
+    "signal": 121,
+    "temperature": 39,
+    "subSystemList": [3],
+    "relayAttrib": "wireless",
+    "version": "V1.1.0",
+    "deviceNo": 18,
+}
+
+
+def test_wireless_wall_switch_status_stays_on():
+    """A wireless relay whose exDevStatus says on is on, including id 0 (#96)."""
+    payload = {
+        "ExDevStatus": {
+            "OutputModList": [
+                {
+                    "OutputMod": {
+                        "id": 1,
+                        "seq": "Q13519729",
+                        "status": "online",
+                        "model": "0x71011",
+                        "relayList": [
+                            {
+                                "id": 0,
+                                "name": "Реле насос вода",
+                                "subSystem": [3],
+                                "status": "on",
+                                "scenarioType": ["arm", "disarm", "manual"],
+                            }
+                        ],
+                        "deviceNo": 18,
+                        "version": "V1.1.0",
+                        "signal": 121,
+                        "temperature": 39,
+                    }
+                }
+            ],
+            "OutputList": [{"Output": WALL_SWITCH_OUTPUT}],
+        }
+    }
+    parsed = model.ExDevStatusResponse.from_dict(payload)
+    assert parsed.ex_dev_status is not None
+    outputs = parsed.ex_dev_status.output_list
+    assert outputs is not None and len(outputs) == 1
+    output = outputs[0].output
+    assert output is not None
+    assert output.id == 0
+    assert output.status == "on"
+    assert output.relay_attrib == "wireless"
+    assert output.access_module_type is None
+    assert output.name == "Реле насос вода"
+    # String status must not be compared to RelayStatusEnum (always False).
+    assert model.relay_status_is_on(output.status) is True
+    assert (output.status == model.RelayStatusEnum.ON) is False
+
+    module = parsed.ex_dev_status.output_mod_list[0].output_mod
+    assert module.id == 1
+    assert module.model == "0x71011"
+    assert module.relay_list[0].id == 0
+    assert module.relay_list[0].status == "on"
+
+    # Same indexing as the coordinator refresh: key by Output.id, keep 0.
+    relays_status = {}
+    for item in outputs:
+        if item.output is not None and item.output.id is not None:
+            relays_status[item.output.id] = item.output
+    assert 0 in relays_status
+    assert 1 not in relays_status
+    assert model.relay_status_is_on(relays_status[0].status) is True
+
+    off = dict(WALL_SWITCH_OUTPUT)
+    off["status"] = "off"
+    off_output = model.OutputStatusFull.from_dict(off)
+    assert model.relay_status_is_on(off_output.status) is False
+
+
 def _sub_sys(id, arming="disarm", alarm=False):
     return model.SubSys(id, model.Arming(arming), alarm, True, f"Area {id}", 0)
 
