@@ -2062,6 +2062,7 @@ class OutputStatusFull:
     relay_attrib: Optional[str] = None
     device_no: Optional[int] = None
     charge_value: Optional[int] = None
+    module_channel: Optional[int] = None
 
     @staticmethod
     def from_dict(obj: Any) -> 'OutputStatusFull':
@@ -2083,7 +2084,11 @@ class OutputStatusFull:
         relay_attrib = from_union([from_str, from_none], obj.get("relayAttrib"))
         device_no = from_union([from_int, from_none], obj.get("deviceNo"))
         charge_value = from_union([from_int, from_none], obj.get("chargeValue"))
-        return OutputStatusFull(id, name, status, tamper_evident, charge, linkage, signal, temperature, version, access_module_type, related_access_module_id, address, sub_system_list, scenario_type, relay_attrib, device_no, charge_value)
+        # Optional metadata must not invalidate the other peripheral records.
+        module_channel = obj.get("moduleChannel")
+        if type(module_channel) is not int:
+            module_channel = None
+        return OutputStatusFull(id, name, status, tamper_evident, charge, linkage, signal, temperature, version, access_module_type, related_access_module_id, address, sub_system_list, scenario_type, relay_attrib, device_no, charge_value, module_channel)
 
     def to_dict(self) -> dict:
         result: dict = {}
@@ -2121,6 +2126,8 @@ class OutputStatusFull:
             result["deviceNo"] = from_union([from_int, from_none], self.device_no)
         if self.charge_value is not None:
             result["chargeValue"] = from_union([from_int, from_none], self.charge_value)
+        if self.module_channel is not None:
+            result["moduleChannel"] = self.module_channel
         return result
 
 
