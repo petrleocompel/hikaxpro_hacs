@@ -44,6 +44,7 @@ from .const import (
     USE_CODE_ARMING,
 )
 from .entity_id import migrate_invalid_entity_ids
+from .host_diagnostics import store_host_status
 from .model import (
     Arming,
     ExDevStatusResponse,
@@ -296,6 +297,7 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
     repeaters: dict[int, Repeater] = {}
     extensions: dict[int, ExtensionModule] = {}
     host_status: dict | None = None
+    host_status_node: dict | None = None
     ac_power_status: dict | None = None
     hub_batteries: list[dict] = []
     siren_control_supported: dict[int, bool] = {}
@@ -335,6 +337,7 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         self.repeaters = {}
         self.extensions = {}
         self.host_status = None
+        self.host_status_node = None
         self.ac_power_status = None
         self.hub_batteries = []
         self.siren_control_supported = {}
@@ -603,10 +606,11 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
     def _update_host_diagnostics(self) -> None:
         """Best-effort poll of host / AC / hub battery status APIs."""
         try:
-            self.host_status = self.axpro.host_status()
+            payload = self.axpro.host_status()
         except Exception:  # noqa: BLE001 - panel firmware varies
             _LOGGER.debug("host status unavailable", exc_info=True)
-            self.host_status = None
+            payload = None
+        self.host_status, self.host_status_node = store_host_status(payload)
 
         try:
             endpoint = self.axpro.build_url(

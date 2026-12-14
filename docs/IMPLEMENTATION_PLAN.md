@@ -1,8 +1,8 @@
 # AX Pro integration plan
 
 Baseline **3.4.4** (`5ba209d`) with **hikaxpro 2.3.1**.
-Fix the host summary first, then expose remote battery status. Both changes
-can use data the coordinator already fetches. The work below is planned.
+P0 is implemented in 3.4.5 with synthetic tests. Live verification is pending.
+The next step is remote battery status using data the coordinator already fetches.
 
 ## Field evidence
 
@@ -43,33 +43,28 @@ with **synthetic fault values**.
 }
 ```
 
-[HikHostStatusSensor._value()](../custom_components/hikvision_axpro/host_entities.py)
-looks for `HostStatus` at the top level, then inspects the outer dictionary.
-The current method returned `"ok"` in an isolated replay with the synthetic
-values above on both sample structures. The exports hide the actual fault
-values. This finding concerns the diagnostic sensor only.
+In 3.4.4 the host sensor returned `"ok"` for this replay because it inspected
+the outer dictionary. In 3.4.5 [the parser](../custom_components/hikvision_axpro/host_diagnostics.py)
+extracts the nested host once while keeping the full response, including
+`BatteryList` and `CommuniStatus`. Top-level `HostStatus` and flat status
+objects still work.
 
-1. Add regression tests for the nested response, the existing top-level
-   `HostStatus` and flat status forms, empty data and unexpected types.
-2. Extract the nested host object once. Keep sibling `BatteryList` and
-   `CommuniStatus` available. Preserve existing entity identifiers and explicit
-   status strings. When no meaningful health field exists, report unavailable.
-   Only report a healthy summary from explicit evidence. Test zero and false
-   separately from missing values.
-3. Expose `faultNum` as a diagnostic count and `tamperEvident` as a separate
-   binary sensor when present. Ensure a positive fault count or active tamper
-   cannot yield a healthy summary. Keep these diagnostics independent of the
-   alarm control panel state.
-4. Check the existing AC sensor against the standalone response.
-   The guide describes `ACPowerStatus.connect` with `normal` and `break`.
-   The current sensor reads `AcPowerStatus.status` or flat `status`.
-   Neither panel's standalone response was captured. Test both spellings and
-   the observed Boolean `AlarmHostStatus.HostStatus.ACConnect` as a fallback.
-   A missing or unrecognized value must stay unknown.
+- A reported problem overrides a healthy string, including across status keys.
+  Without an explicit status, a healthy summary requires both zero faults and
+  an explicit false tamper flag.
+- [Host entities](../custom_components/hikvision_axpro/host_entities.py)
+  register at setup and stay unavailable until their values are known.
+  A later successful poll can restore them without a reload. The two new
+  unique IDs include the config entry ID. Existing AC and host status IDs
+  remain unchanged for compatibility.
+- The AC sensor handles documented `ACPowerStatus.connect` and legacy
+  `AcPowerStatus.status` or flat `status`. A missing field permits fallback
+  to the Boolean `ACConnect`. An unrecognized value stays unavailable.
 
-**Acceptance** — the replay never reports `ok`, the existing AC and host
-unique IDs survive reload, optional data can disappear without failing the
-coordinator, and the refresh makes no additional requests.
+[Regression tests](../tests/test_host_diagnostics.py) cover both synthetic
+panel shapes, missing and conflicting data, recovery, same-name panels and
+the six logical reads. Still verify the live standalone AC response, registry
+behavior and independent reloads on both panels.
 
 ## P1 · Remote battery diagnostics
 

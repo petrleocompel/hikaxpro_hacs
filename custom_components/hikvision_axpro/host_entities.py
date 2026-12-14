@@ -23,22 +23,28 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from . import HikAxProDataUpdateCoordinator
 from .const import DOMAIN
 from .entity_id import build_entity_id
+from .host_diagnostics import (
+    ac_power_is_on,
+    host_fault_count,
+    host_health_summary,
+    host_tamper_evident,
+)
 
 
 def build_host_binary_sensors(
     coordinator: HikAxProDataUpdateCoordinator, entry_id: str
 ) -> list[BinarySensorEntity]:
-    """Create panel-level binary sensors when host/AC data is present."""
-    entities: list[BinarySensorEntity] = []
-    if coordinator.ac_power_status is not None:
-        entities.append(HikAcPowerBinary(coordinator, entry_id))
-    return entities
+    """Register once so a failed initial read can recover on the next poll."""
+    return [
+        HikAcPowerBinary(coordinator, entry_id),
+        HikHostTamperBinary(coordinator, entry_id),
+    ]
 
 
 def build_host_sensors(
     coordinator: HikAxProDataUpdateCoordinator, entry_id: str
 ) -> list[SensorEntity]:
-    """Create panel-level sensors when host/battery data is present."""
+    """Register host diagnostics and the batteries known at setup."""
     entities: list[SensorEntity] = []
     batteries = coordinator.hub_batteries or []
     for battery in batteries:
@@ -54,8 +60,8 @@ def build_host_sensors(
             entities.append(
                 HikHubBatteryVoltage(coordinator, entry_id, battery_id=int(battery_id))
             )
-    if coordinator.host_status is not None:
-        entities.append(HikHostStatusSensor(coordinator, entry_id))
+    entities.append(HikHostStatusSensor(coordinator, entry_id))
+    entities.append(HikHostFaultCountSensor(coordinator, entry_id))
     return entities
 
 
@@ -82,7 +88,7 @@ class HikPanelEntity(CoordinatorEntity):
 
 
 class HikAcPowerBinary(HikPanelEntity, BinarySensorEntity):
-    """AC mains presence from acPowerStatus."""
+    """AC mains presence from acPowerStatus, with host ACConnect as fallback."""
 
     def __init__(
         self, coordinator: HikAxProDataUpdateCoordinator, entry_id: str
@@ -97,27 +103,15 @@ class HikAcPowerBinary(HikPanelEntity, BinarySensorEntity):
             BINARY_SENSOR_DOMAIN, coordinator.device_name, "ac_power"
         )
 
-    def _is_on(self) -> bool | None:
-        data = self.coordinator.ac_power_status
-        if not data:
-            return None
-        # Common shapes: {"AcPowerStatus":{"status":"normal"}} or flat status
-        node = data.get("AcPowerStatus", data)
-        status = node.get("status") if isinstance(node, dict) else None
-        if status is None:
-            return None
-        return str(status).lower() in ("normal", "on", "ok", "true", "present")
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        value = self._is_on()
-        self._attr_is_on = value
-        self._attr_available = value is not None
-        self.async_write_ha_state()
+    @property
+    def available(self) -> bool:
+        return super().available and self.is_on is not None
 
     @property
     def is_on(self) -> bool | None:
-        return self._is_on()
+        return ac_power_is_on(
+            self.coordinator.ac_power_status, self.coordinator.host_status_node
+        )
 
 
 class HikHostStatusSensor(HikPanelEntity, SensorEntity):
@@ -135,30 +129,64 @@ class HikHostStatusSensor(HikPanelEntity, SensorEntity):
             SENSOR_DOMAIN, coordinator.device_name, "host_status"
         )
 
-    def _value(self) -> str | None:
-        data = self.coordinator.host_status
-        if not data:
-            return None
-        host = data.get("HostStatus", data)
-        if not isinstance(host, dict):
-            return str(host)
-        for key in ("status", "hostStatus", "workStatus", "state"):
-            if host.get(key) is not None:
-                return str(host[key])
-        # Fall back to a short fingerprint of known keys
-        interesting = {
-            k: host[k]
-            for k in ("charge", "battery", "AC", "ac", "tamperEvident")
-            if k in host
-        }
-        return str(interesting) if interesting else "ok"
+    @property
+    def available(self) -> bool:
+        return super().available and self.native_value is not None
 
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        value = self._value()
-        self._attr_native_value = value
-        self._attr_available = value is not None
-        self.async_write_ha_state()
+    @property
+    def native_value(self) -> str | None:
+        return host_health_summary(self.coordinator.host_status_node)
+
+
+class HikHostFaultCountSensor(HikPanelEntity, SensorEntity):
+    """Diagnostic count of host faults. Independent of the alarm panel state."""
+
+    def __init__(
+        self, coordinator: HikAxProDataUpdateCoordinator, entry_id: str
+    ) -> None:
+        super().__init__(coordinator, entry_id)
+        self._attr_unique_id = f"{entry_id}-host-fault-count"
+        self._attr_name = "Fault count"
+        self._attr_has_entity_name = True
+        self._attr_icon = "mdi:alert-circle-outline"
+        self._attr_state_class = SensorStateClass.MEASUREMENT
+        self._attr_entity_category = EntityCategory.DIAGNOSTIC
+        self.entity_id = build_entity_id(
+            SENSOR_DOMAIN, coordinator.device_name, "host_fault_count"
+        )
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.native_value is not None
+
+    @property
+    def native_value(self) -> int | None:
+        return host_fault_count(self.coordinator.host_status_node)
+
+
+class HikHostTamperBinary(HikPanelEntity, BinarySensorEntity):
+    """Panel tamper. Independent of the alarm panel state."""
+
+    def __init__(
+        self, coordinator: HikAxProDataUpdateCoordinator, entry_id: str
+    ) -> None:
+        super().__init__(coordinator, entry_id)
+        self._attr_unique_id = f"{entry_id}-host-tamper"
+        self._attr_name = "Host tamper"
+        self._attr_has_entity_name = True
+        self._attr_device_class = BinarySensorDeviceClass.TAMPER
+        self._attr_entity_category = EntityCategory.DIAGNOSTIC
+        self.entity_id = build_entity_id(
+            BINARY_SENSOR_DOMAIN, coordinator.device_name, "host_tamper"
+        )
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.is_on is not None
+
+    @property
+    def is_on(self) -> bool | None:
+        return host_tamper_evident(self.coordinator.host_status_node)
 
 
 def _battery_node(

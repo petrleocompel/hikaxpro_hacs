@@ -1,5 +1,10 @@
 # Changelog
 
+## v3.4.5
+- **fix**: read nested `AlarmHostStatus.HostStatus` and keep the host summary unavailable unless health is explicit
+- **feat**: add host fault-count and tamper diagnostics when the panel provides them
+- **fix**: read documented `ACPowerStatus.connect` and fall back to `HostStatus.ACConnect` without another request
+
 ## v3.4.4
 - **fix**: accept `accessModuleType` `eightWiredZone` from DS-PM1-I8O2-WE expanders (#220)
 
