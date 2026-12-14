@@ -26,12 +26,28 @@ Prior experiments (see [#143](https://github.com/petrleocompel/hikaxpro_hacs/iss
 
 ARC config mentions flags such as `zoneAlarmEnabled`, `operateEventEnabled`, `systemStatusEnabled` — these may gate what is uploaded, and may not equal a full local event bus for HA automations.
 
-## Web client evidence
+## Why the worker can return 404
 
 The supplied `default~root-application_chunk.eb978459b1d446ce12f7.js`
-contains a second transport for the same path. These observations come from
-static code. The [two panel summaries](IMPLEMENTATION_PLAN.md#field-evidence)
-contain ordinary HTTP reads only.
+shares code between device families. The header's `initData()` skips
+`getWSEventSearchInfo()` unless **both** conditions hold.
+
+| UI condition | Source | Evidence on A and B |
+| --- | --- | --- |
+| `bNetworkReceiver` | `/ISAPI/System/deviceInfo` has `deviceType` equal to `NetworkReceiver` | The original summaries omitted `deviceType`. |
+| `bSptEventSearch` | `/ISAPI/SecurityCP/Configuration/capabilities?format=json` reports `isSupportAlarmInfoSearch` | The key is absent in both responses. The UI lookup returns undefined. |
+
+The supplied [panel summaries](IMPLEMENTATION_PLAN.md#field-evidence) therefore
+do not meet the second condition. Both advertise `isSptLogSearch` separately.
+That flag does not enable this branch. The client treats the conditions as device
+properties. No user setting for enabling the worker appears in this code path.
+
+The worker URL is relative to the document. A reported 404 for a manually
+requested URL is consistent with a shared client referencing an unused asset.
+It does not establish why the server returned 404 or whether HTTP event streaming
+works. No panel changes are needed to investigate the HTTP stream.
+
+### Receiver-specific WebSocket code
 
 | Client symbol | Behavior visible in the bundle |
 | --- | --- |
@@ -47,14 +63,15 @@ establish that zone state changes reach this client.
 
 ## Next evidence to collect
 
-1. Review the static `Common/static/worker/infoWorker.js` asset if available.
-   It was missing from the supplied bundle. Identify message decoding, heartbeat
-   handling and any filtering between the wire and the callback.
-2. During ordinary UI use, record the transport, message type, field names
+1. Prioritize the documented HTTP stream. Record the model, build, HTTP status,
+   content type and whether the stream produces heartbeats or event messages.
+   Revisit the worker only if a client actually loads it or a later capture
+   satisfies both conditions above.
+2. During ordinary use, record the transport, message type, field names
    and relative timing for a normal contact or PIR state change visible in
    polling. Keep credentials, raw frames, identifiers and images private.
    No reporting configuration changes are needed.
-3. Compare the HTTP and WebSocket observations independently. Check whether
+3. Keep HTTP and any future WebSocket observations separate. Check whether
    the source identifies a zone, reports both transitions, duplicates messages
    or replays history on reconnect. Record inconclusive runs explicitly.
 4. Before proposing a listener, test disconnect, resubscription, duplicate
