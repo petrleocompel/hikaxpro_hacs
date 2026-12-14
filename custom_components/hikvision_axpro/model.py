@@ -501,6 +501,18 @@ class Zone:
         return result
 
 
+def zone_armed_lock_is_on(armed: Optional[bool]) -> Optional[bool]:
+    """Map zone.armed onto a Home Assistant lock binary sensor.
+
+    The lock device class shows state on as Unlocked and off as Locked.
+    The panel reports armed true while the zone is armed, so the sensor is
+    off (Locked) when armed and on (Unlocked) when it is not.
+    """
+    if armed is None:
+        return None
+    return not armed
+
+
 @dataclass
 class ZoneListWrap:
     zone: Zone

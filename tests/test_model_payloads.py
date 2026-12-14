@@ -565,6 +565,28 @@ def test_relay_status_accepts_wireless_attrib():
     assert status.relay_attrib is model.RelayAttrib.WIRELESS
 
 
+def test_zone_armed_lock_sensor_is_off_when_armed():
+    """Lock device class shows on as Unlocked and off as Locked (#208).
+
+    Issue 208 logs: every zone has armed true at 2026-08-14 22:32:10 while
+    the hub is armed_away, and armed false at 22:30:52 and at 2026-08-13
+    08:34:23 while the hub is disarmed. The parsed flag stays as reported.
+    """
+    payload = {
+        "id": 0,
+        "name": "Office Door",
+        "status": "online",
+        "armed": True,
+        "alarm": False,
+    }
+    assert model.Zone.from_dict(payload).armed is True
+    payload["armed"] = False
+    assert model.Zone.from_dict(payload).armed is False
+    assert model.zone_armed_lock_is_on(True) is False
+    assert model.zone_armed_lock_is_on(False) is True
+    assert model.zone_armed_lock_is_on(None) is None
+
+
 def test_relay_status_is_on_accepts_string_and_enum():
     """exDevStatus uses string status; comparing to Enum always failed (#195)."""
     assert model.relay_status_is_on("on") is True

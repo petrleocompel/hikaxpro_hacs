@@ -28,6 +28,7 @@ from .model import (
     DetectorType,
     Status,
     Zone,
+    zone_armed_lock_is_on,
     zone_device_model,
 )
 from .host_entities import build_host_binary_sensors
@@ -644,7 +645,11 @@ class HikBypassDetection(CoordinatorEntity, HikDevice, BinarySensorEntity):
 
 
 class HikArmedInfo(CoordinatorEntity, HikDevice, BinarySensorEntity):
-    """Representation of Hikvision armed status."""
+    """Zone armed diagnostic.
+
+    Device class lock shows on as Unlocked and off as Locked. zone.armed is
+    true while the zone is armed, so is_on is the inverse of that flag.
+    """
 
     coordinator: HikAxProDataUpdateCoordinator
 
@@ -673,7 +678,7 @@ class HikArmedInfo(CoordinatorEntity, HikDevice, BinarySensorEntity):
         """Handle updated data from the coordinator."""
         self.async_write_ha_state()
         if self.coordinator.zones and self.coordinator.zones[self.zone.id]:
-            value = self.coordinator.zones[self.zone.id].armed
+            value = zone_armed_lock_is_on(self.coordinator.zones[self.zone.id].armed)
             self._attr_is_on = value
             self._attr_available = True
         else:
@@ -682,9 +687,9 @@ class HikArmedInfo(CoordinatorEntity, HikDevice, BinarySensorEntity):
 
     @property
     def is_on(self) -> bool | None:
-        """Return true if the binary sensor is on."""
+        """Return true when the zone is disarmed (lock device class: Unlocked)."""
         if self.coordinator.zones and self.coordinator.zones[self.zone.id]:
-            return self.coordinator.zones[self.zone.id].armed
+            return zone_armed_lock_is_on(self.coordinator.zones[self.zone.id].armed)
         else:
             return False
 

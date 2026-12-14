@@ -1,5 +1,8 @@
 # Changelog
 
+## v3.4.5
+- **fix**: zone Armed diagnostic uses the lock device class correctly — armed shows Locked, disarmed shows Unlocked (#208)
+
 ## v3.4.4
 - **fix**: accept `accessModuleType` `eightWiredZone` from DS-PM1-I8O2-WE expanders (#220)
 
