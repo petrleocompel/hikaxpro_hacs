@@ -61,6 +61,16 @@ different shape. Preserve the observed casing of `CIDEvent` separately from
 the earlier HTTP observations. The notification indicator alone cannot
 establish that zone state changes reach this client.
 
+## Bounded HTTP read on panel A
+
+On the DS-PWA96-M-WE running V1.2.9 build 230711, a single authenticated
+GET to `/ISAPI/Event/notification/alertStream` without a query returned
+HTTP 200 and multipart content. A limited in-memory sample of 2,944 bytes
+contained eight parts including an incomplete end. The preliminary parser
+classified seven as events and matched neither of its heartbeat rules.
+These labels alone cannot distinguish periodic status traffic from physical
+events. No state change was requested and no raw payload was retained.
+
 ## Next evidence to collect
 
 1. Prioritize the documented HTTP stream. Record the model, build, HTTP status,
