@@ -1,5 +1,8 @@
 # AX Pro integration plan
 
+The [v4 roadmap and upgrade guide](V4.md) covers changes after 3.5.0.
+The notes below describe the 3.x baseline and evidence for future work.
+
 Baseline **3.4.4** (`5ba209d`) with **hikaxpro 2.3.1**.
 P0 is implemented in 3.4.5. Version 3.5.0 adds remote battery diagnostics,
 corrects the zone Armed display and preserves local output channel metadata.

@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.0.0-alpha.1
+- **breaking change**: migrate entities keyed by the panel name to a per-entry registry key. Back up Home Assistant before upgrading. Keep existing config entries. See the [upgrade and rollback guide](docs/V4.md).
+- **breaking change**: panel services require an explicit `config_entry_id` when multiple panels are configured, even if only one is currently loaded. The action editor lists AX Pro entries for selection.
+- **fix**: refuse conflicting registry changes before writing, preserve valid entity IDs and limit legacy cleanup to integration-owned entries.
+- **fix**: retry setup when the panel returns an empty interface identity and reject calls to entries still loading or unloading.
+- **fix**: omit the submitted options form from debug logs.
+
 ## v3.5.0
 - **breaking change**: the zone Armed diagnostic now reports `off` for Locked (armed) and `on` for Unlocked (disarmed). Reverse raw state checks for this sensor in automations, templates and triggers before upgrading (#226). Alarm panel states are unchanged.
 - **fix**: mark the Armed diagnostic unavailable if the zone or its armed flag disappears and recover on the next valid update.

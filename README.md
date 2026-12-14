@@ -1,6 +1,11 @@
 # hikaxpro_hacs
 HACS repository of Hikvision Ax Pro integration for home assistant
 
+> **v4 preview** — Before upgrading, make a full Home Assistant backup and
+> read [the migration guide](docs/V4.md). Keep your existing config entries.
+> With more than one configured panel, specify `config_entry_id` in each
+> panel service call. A code-only downgrade cannot restore the old registry.
+
 **Type**: Local integration (not using any cloud connection - only connecting to device)
 **IOT Class**: `local_polling` aka Pulling data from device in predefined interval (default 30 sec)
 
