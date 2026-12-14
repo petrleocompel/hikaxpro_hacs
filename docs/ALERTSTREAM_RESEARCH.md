@@ -21,18 +21,45 @@ The Security Control SDK HTML guide (V6.1.5.X) focuses on `SecurityCP` status/co
 Prior experiments (see [#143](https://github.com/petrleocompel/hikaxpro_hacs/issues/143)):
 
 - Stream can emit `cidEvent` payloads for **arm / disarm**.
-- Arm and disarm share the same CID event type (`armAndDisarm`); distinguishing them needs careful state correlation.
+- Arm and disarm share the same CID event type (`armAndDisarm`). Distinguishing them needs careful state correlation.
 - It is still unclear whether **disarmed zone motion** (PIR trigger for automations) is pushed on the stream, or only when the area is armed / when ARC-style notification flags are enabled.
 
 ARC config mentions flags such as `zoneAlarmEnabled`, `operateEventEnabled`, `systemStatusEnabled` — these may gate what is uploaded, and may not equal a full local event bus for HA automations.
 
-## Recommended next experiments (manual)
+## Web client evidence
 
-1. Open a long-lived `GET /ISAPI/Event/notification/alertStream?format=json` with a valid session cookie while the panel is **disarmed**.
-2. Trigger a PIR / door contact; capture whether any event arrives and its `eventType` / CID code.
-3. Repeat while **armed**; compare payloads.
-4. Inspect `/ISAPI/Event/notification/httpHosts/capabilities` and `subscribeEventCap` on a live panel.
-5. Only if disarmed motion events are reliable: implement an optional background listener that updates coordinator zone state (keeping polling as fallback).
+The supplied `default~root-application_chunk.eb978459b1d446ce12f7.js`
+contains a second transport for the same path. These observations come from
+static code. The [two panel summaries](IMPLEMENTATION_PLAN.md#field-evidence)
+contain ordinary HTTP reads only.
+
+| Client symbol | Behavior visible in the bundle |
+| --- | --- |
+| `getWSEventSearchInfo` | Creates `Common/static/worker/infoWorker.js` with status and data callbacks. |
+| `openEventSearchWs` | Chooses WS or WSS and the corresponding device port. Uses `/ISAPI/Event/notification/alertStream` without a format query and passes `supportChannels: []` to the worker. |
+| `onStatus` | Schedules a reopen after 30 seconds for `needReopen`. |
+| `onData` | Parses JSON, reads `CIDEvent` and its `upload` time, then updates a new-event indicator. |
+
+The UI callback receives worker output. The original socket frames may have a
+different shape. Preserve the observed casing of `CIDEvent` separately from
+the earlier HTTP observations. The notification indicator alone cannot
+establish that zone state changes reach this client.
+
+## Next evidence to collect
+
+1. Review the static `Common/static/worker/infoWorker.js` asset if available.
+   It was missing from the supplied bundle. Identify message decoding, heartbeat
+   handling and any filtering between the wire and the callback.
+2. During ordinary UI use, record the transport, message type, field names
+   and relative timing for a normal contact or PIR state change visible in
+   polling. Keep credentials, raw frames, identifiers and images private.
+   No reporting configuration changes are needed.
+3. Compare the HTTP and WebSocket observations independently. Check whether
+   the source identifies a zone, reports both transitions, duplicates messages
+   or replays history on reconnect. Record inconclusive runs explicitly.
+4. Before proposing a listener, test disconnect, resubscription, duplicate
+   suppression, unload and reconciliation with the next successful poll.
+   The integration should remain usable if event delivery stops.
 
 ## Product decision
 
@@ -42,4 +69,4 @@ Do **not** ship alertStream yet:
 - Risk of panel instability (same class of load issues as aggressive polling)
 - Arm/disarm events alone do not solve the main automation use case in #143
 
-Keep using configurable scan interval; prefer `exDevStatus` + zone status polling for entity updates.
+Keep the configurable scan interval and use peripheral and zone polling for entity updates.
