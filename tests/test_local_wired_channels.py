@@ -411,8 +411,8 @@ def test_local_wired_channel_stays_a_zone_and_a_relay_across_refresh() -> None:
     assert local_alarm.is_on is True
     assert wireless_battery.device_info["identifiers"] == _zone_ident(WIRELESS_ZONE_ID)
     assert wireless_battery.device_info["manufacturer"] == "HikVision"
-    assert wireless_battery._attr_native_value == 64
-    assert wireless_charge._attr_native_value == "normal"
+    assert wireless_battery.native_value == 64
+    assert wireless_charge.native_value == "normal"
     assert wireless_low.is_on is False
     assert wireless_motion.is_on is False
     assert wireless_battery.device_info["identifiers"] != relay_entity._attr_device_info[
@@ -504,7 +504,7 @@ def test_local_wired_channel_stays_a_zone_and_a_relay_across_refresh() -> None:
     assert local_alarm.is_on is False
     assert wireless_battery.device_info["identifiers"] == _zone_ident(WIRELESS_ZONE_ID)
     assert wireless_battery._attr_unique_id == f"{ENTRY_ID}-battery-{WIRELESS_ZONE_ID}"
-    assert wireless_battery._attr_native_value == 41
+    assert wireless_battery.native_value == 41
     assert wireless_motion.is_on is True
     assert wireless_motion._attr_unique_id == f"{ENTRY_ID}-motion-{WIRELESS_ZONE_ID}"
     assert relay_entity._attr_is_on is False

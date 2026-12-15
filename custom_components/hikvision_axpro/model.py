@@ -322,6 +322,11 @@ class MagnetShockCurrentStatus:
 
 
 
+def _zone_measurement(value: Any) -> Optional[int]:
+    """An invalid optional reading should not hide other zones."""
+    return value if type(value) is int else None
+
+
 @dataclass
 class Zone:
     id: int
@@ -330,7 +335,7 @@ class Zone:
     tamper_evident: Optional[bool]
     shielded: Optional[bool]
     bypassed: Optional[bool]
-    armed: bool
+    armed: Optional[bool]
     is_arming: Optional[bool]
     alarm: Optional[bool]
     sub_system_no: Optional[int]
@@ -380,7 +385,9 @@ class Zone:
         tamper_evident = from_union([from_bool, from_none], obj.get("tamperEvident"))
         shielded = from_union([from_bool, from_none], obj.get("shielded"))
         bypassed = from_union([from_bool, from_none], obj.get("bypassed"))
-        armed = from_bool(obj.get("armed"))
+        # Firmware can omit the diagnostic or supply a non-Boolean token.
+        # Neither case establishes a lock state. Keep the rest of the zone.
+        armed = obj.get("armed") if isinstance(obj.get("armed"), bool) else None
         is_arming = from_union([from_bool, from_none], obj.get("isArming"))
         alarm = from_union([from_bool, from_none], obj.get("alarm"))
         sub_system_no = from_union([from_int, from_none], obj.get("subSystemNo"))
@@ -394,11 +401,11 @@ class Zone:
         stay_away = from_union([from_bool, from_none], obj.get("stayAway"))
         device_no = from_union([from_int, from_none], obj.get("deviceNo"))
         abnormal_or_not = from_union([from_bool, from_none], obj.get("abnormalOrNot"))
-        charge = from_union([from_str, from_none], obj.get("charge"))
-        charge_value = from_union([from_int, from_none], obj.get("chargeValue"))
-        signal = from_union([from_int, from_none], obj.get("signal"))
-        temperature = from_union([from_int, from_none], obj.get("temperature"))
-        humidity = from_union([from_int, from_none], obj.get("humidity"))
+        charge = obj.get("charge") if isinstance(obj.get("charge"), str) else None
+        charge_value = _zone_measurement(obj.get("chargeValue"))
+        signal = _zone_measurement(obj.get("signal"))
+        temperature = _zone_measurement(obj.get("temperature"))
+        humidity = _zone_measurement(obj.get("humidity"))
         model = from_union([from_str, from_none], obj.get("model"))
         is_via_repeater = from_union([from_bool, from_none], obj.get("isViaRepeater"))
         version = from_union([from_str, from_none], obj.get("version"))
@@ -467,7 +474,8 @@ class Zone:
         result["tamperEvident"] = from_bool(self.tamper_evident)
         result["shielded"] = from_bool(self.shielded)
         result["bypassed"] = from_bool(self.bypassed)
-        result["armed"] = from_bool(self.armed)
+        if self.armed is not None:
+            result["armed"] = from_bool(self.armed)
         result["isArming"] = from_bool(self.is_arming)
         result["alarm"] = from_bool(self.alarm)
         result["subSystemNo"] = from_int(self.sub_system_no)
@@ -1537,19 +1545,18 @@ class RelayStatusEnum(Enum):
     ON = "on"
 
 
-def relay_status_is_on(status: Optional[object]) -> bool:
-    """Return True when an output/relay status means ON.
-
-    exDevStatus returns status as a plain string ("on"/"off"); some parsers
-    may produce RelayStatusEnum. Comparing Enum to str is always False.
-    """
-    if status is None:
-        return False
+def output_state(status: object) -> Optional[bool]:
+    """Accept only explicit on/off values from the panel."""
     if isinstance(status, RelayStatusEnum):
-        return status is RelayStatusEnum.ON
+        status = status.value
     if isinstance(status, str):
-        return status.lower() == RelayStatusEnum.ON.value
-    return False
+        return {"on": True, "off": False}.get(status.lower())
+    return None
+
+
+def relay_status_is_on(status: Optional[object]) -> bool:
+    """Keep the original Boolean predicate for callers that only test ON."""
+    return output_state(status) is True
 
 
 @dataclass

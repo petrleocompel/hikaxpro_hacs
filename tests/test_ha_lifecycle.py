@@ -10,7 +10,9 @@ from homeassistant.config_entries import ConfigEntry, SOURCE_USER
 from homeassistant.exceptions import ConfigEntryNotReady
 
 from custom_components import hikvision_axpro as integration
-from custom_components.hikvision_axpro import alarm_control_panel, config_flow, diagnostics
+from custom_components.hikvision_axpro import (
+    alarm_control_panel, binary_sensor, button, config_flow, diagnostics, sensor, switch,
+)
 from custom_components.hikvision_axpro.const import DATA_COORDINATOR, DOMAIN
 from tools.check_v4_registry import _load
 
@@ -22,6 +24,8 @@ class Panel:
         self.host = f"private-{number}.invalid"
         self.mac = f"00:11:22:33:44:0{number}"
         self.areas = []
+        self.zones = []
+        self.peripherals = {}
         self.calls = []
         self.fail = False
 
@@ -44,7 +48,7 @@ class Panel:
             "zones": {"List": []},
             "outputs": {},
             "capabilities": {"HostControlCap": {}},
-            "exDevStatus": {"ExDevStatus": {}},
+            "exDevStatus": {"ExDevStatus": self.peripherals},
             "acPowerStatus": {"ACPowerStatus": {"connect": "normal"}},
             "batteries": {"BatteryList": []},
         }[name]
@@ -53,13 +57,16 @@ class Panel:
             text="<DeviceInfo><deviceName>private-name</deviceName><model>private-model</model></DeviceInfo>",
         )
 
+    def peripherals_status(self):
+        return self.make_request("exDevStatus", "GET", None, True).json()
+
     def subsystem_status(self):
         self.calls.append("areas")
         return {"SubSysList": self.areas}
 
     def zone_status(self):
         self.calls.append("zone_status")
-        return {"ZoneList": [], "private-field": "private-value"}
+        return {"ZoneList": self.zones, "private-field": "private-value"}
 
     def host_status(self):
         self.calls.append("host")
@@ -92,12 +99,20 @@ async def _exercise(folder, caplog):
     first, other = Panel(1), Panel(2)
     entries = [_entry(first, 1), _entry(other, 2)]
     entities = {}
+    measurements = {}
     clients = {panel.host: panel for panel in [first, other]}
     for entry in entries:
         hass.config_entries._entries[entry.entry_id] = entry
 
     async def forward(entry, platforms):
-        # Use the actual alarm platform with an in-memory add callback.
+        # Run every actual platform against an in-memory add callback.
+        before = clients[entry.data[integration.CONF_HOST]].calls.copy()
+        measurements[entry.entry_id] = []
+        for module in (sensor, binary_sensor, switch, button):
+            await module.async_setup_entry(
+                hass, entry, lambda batch, *_args: measurements[entry.entry_id].extend(batch)
+            )
+        assert clients[entry.data[integration.CONF_HOST]].calls == before
         entities[entry.entry_id] = []
         await alarm_control_panel.async_setup_entry(
             hass, entry, lambda batch, *_args: entities[entry.entry_id].extend(batch)
@@ -124,6 +139,10 @@ async def _exercise(folder, caplog):
             assert "private-" not in caplog.text
             assert len(entities[key]) == 1 and not entities[key][0].available
             initial_calls = other.calls.copy()
+            assert first.calls == initial_calls == [
+                "interface", "deviceInfo", "zones", "outputs", "capabilities",
+                "areas", "zone_status", "exDevStatus", "host", "acPowerStatus", "batteries",
+            ]
             first.calls.clear()
             first.areas = [{"SubSys": {"id": 1, "alarm": False, "arming": "arming", "name": "private-area"}}]
             await coordinator.async_refresh()
@@ -156,6 +175,35 @@ async def _exercise(folder, caplog):
             assert "private-" not in json.dumps(report) + caplog.text
             assert first.mac not in json.dumps(report)
             assert key not in json.dumps(report)
+            assert report["poll_comparison"] == dict.fromkeys(
+                ("ac_power", "peripherals", "hub_batteries"), "unavailable"
+            )
+
+            # Zone zero first appears after setup, then begins reporting new fields.
+            baseline = len(measurements[key])
+            first.zones = [{"Zone": {"id": 0, "name": "private-zone", "status": "online"}}]
+            await coordinator.async_refresh()
+            assert len(measurements[key]) == baseline + 1
+            first.zones[0]["Zone"].update(armed=False, temperature=0, chargeValue=0)
+            await coordinator.async_refresh()
+            by_uid = {item.unique_id: item for item in measurements[key]}
+            assert len(by_uid) == len(measurements[key]) == baseline + 4
+            assert len(measurements[second.entry_id]) == baseline
+            assert by_uid[f"{key}-armed-0"].is_on is True
+            assert by_uid[f"{key}-temp-0"].native_value == 0
+            assert by_uid[f"{key}-battery-0"].native_value == 0
+            first.zones = []
+            await coordinator.async_refresh()
+            assert not by_uid[f"{key}-armed-0"].available
+            assert not by_uid[f"{key}-battery-0"].available
+            first.zones = [{"Zone": {"id": 0, "status": "online", "armed": True, "chargeValue": 21}}]
+            await coordinator.async_refresh()
+            assert len(measurements[key]) == len(by_uid)
+            assert by_uid[f"{key}-armed-0"].is_on is False
+            assert by_uid[f"{key}-battery-0"].native_value == 21
+            assert by_uid[f"{key}-battery-0"].available
+            assert not by_uid[f"{key}-temp-0"].available
+            assert other.calls == initial_calls
 
             await unload(entry)
             assert not coordinator._listeners
@@ -181,4 +229,90 @@ async def _exercise(folder, caplog):
             await unload(entry)
             await unload(second)
     finally:
+        await hass.async_stop(force=True)
+
+
+def test_real_ha_state_transitions(tmp_path):
+    """Use HA's entity platforms, registry and state machine for late zone fields."""
+    asyncio.run(_exercise_states(tmp_path))
+
+
+async def _exercise_states(folder):
+    from datetime import timedelta
+    from homeassistant.helpers.entity_platform import EntityPlatform
+
+    hass, devices, registry = await _load(folder)
+    platforms = []
+    panels = [Panel(1), Panel(2)]
+    entries = [_entry(panel, i) for i, panel in enumerate(panels, 1)]
+    clients = {panel.host: panel for panel in panels}
+
+    async def forward(entry, _platforms):
+        for domain, module in (("sensor", sensor), ("binary_sensor", binary_sensor)):
+            platform = EntityPlatform(
+                hass=hass, logger=logging.getLogger(__name__), domain=domain,
+                platform_name=DOMAIN, platform=module, scan_interval=timedelta(seconds=30),
+                entity_namespace=None,
+            )
+            platforms.append(platform)
+            assert await platform.async_setup_entry(entry)
+
+    async def refresh(index, **fields):
+        panel = panels[index]
+        panel.zones = [{"Zone": {"id": 0, "name": "Hall", **fields}}] if fields else []
+        coordinator = hass.data[DOMAIN][entries[index].entry_id][DATA_COORDINATOR]
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+
+    def row(index, domain, suffix):
+        key = f"{entries[index].entry_id}-{suffix}"
+        entity_id = registry.async_get_entity_id(domain, DOMAIN, key)
+        assert entity_id is not None
+        return registry.async_get(entity_id)
+
+    try:
+        with (
+            patch.object(integration.hikaxpro, "HikAxPro", side_effect=lambda host, *a, **k: clients[host]),
+            patch.object(hass.config_entries, "async_forward_entry_setups", side_effect=forward),
+        ):
+            for entry in entries:
+                hass.config_entries._entries[entry.entry_id] = entry
+                assert await integration.async_setup_entry(hass, entry)
+            panels[0].peripherals = {"RemoteList": [{"Remote": {"id": 0, "charge": "normal"}}]}
+            await refresh(0, armed=False, chargeValue=0)
+            await refresh(1, armed=True, chargeValue=34)
+            armed = row(0, "binary_sensor", "armed-0")
+            battery = row(0, "sensor", "battery-0")
+            peer = row(1, "binary_sensor", "armed-0")
+            remote = row(0, "binary_sensor", "remote-0-battery-low")
+            assert remote.device_id != armed.device_id
+            assert hass.states.get(remote.entity_id).state == "off"
+            assert armed.device_id == battery.device_id != peer.device_id
+            assert devices.async_get(armed.device_id).config_entries == {entries[0].entry_id}
+            assert hass.states.get(armed.entity_id).state == "on"
+            assert hass.states.get(battery.entity_id).state == "0"
+            assert hass.states.get(peer.entity_id).state == "off"
+            panels[0].fail = True
+            await refresh(0, armed=True, chargeValue=22)
+            assert hass.states.get(remote.entity_id).state == "unavailable"
+            assert hass.states.get(armed.entity_id).state == "unavailable"
+            assert hass.states.get(peer.entity_id).state == "off"
+            panels[0].fail = False
+            panels[0].peripherals = {}
+            await refresh(0)
+            assert hass.states.get(remote.entity_id).state == "unavailable"
+            assert hass.states.get(armed.entity_id).state == "unavailable"
+            assert hass.states.get(battery.entity_id).state == "unavailable"
+            assert hass.states.get(peer.entity_id).state == "off"
+            panels[0].peripherals = {"RemoteList": [{"Remote": {"id": 0, "charge": "lowPower"}}]}
+            await refresh(0, armed=True, chargeValue=22)
+            assert hass.states.get(remote.entity_id).state == "on"
+            assert row(0, "binary_sensor", "armed-0").entity_id == armed.entity_id
+            assert hass.states.get(armed.entity_id).state == "off"
+            assert hass.states.get(battery.entity_id).state == "22"
+    finally:
+        for platform in platforms:
+            await platform.async_reset()
+        for entry in entries:
+            await entry._async_process_on_unload(hass)
         await hass.async_stop(force=True)

@@ -1,12 +1,9 @@
-"""Binary Sensors.
-
-Hikvision binary sensors.
-"""
+"""Sensors for Hikvision AX Pro."""
 
 from __future__ import annotations
 
 import logging
-from typing import cast
+from math import isfinite
 
 from homeassistant.components.sensor import (
     DOMAIN as SENSOR_DOMAIN,
@@ -20,7 +17,7 @@ from homeassistant.const import (
     SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
     UnitOfTemperature,
 )
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -29,103 +26,104 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from . import HikAxProDataUpdateCoordinator
 from .const import DATA_COORDINATOR, DOMAIN
 from .hik_device import HikDevice
+from .entity_discovery import track_diagnostics, track_zone_entities
 from .entity_id import build_entity_id
-from .model import DetectorType, Status, Zone, zone_device_model
+from .model import DetectorType, Status, Zone
 from .host_entities import build_host_sensors
 from .peripheral_entities import (
     build_peripheral_sensors,
     register_peripheral_devices,
 )
 from .siren_entities import build_siren_sensors, register_siren_devices
+
 _LOGGER = logging.getLogger(__name__)
+
+
+def _zone_entities(zone: Zone, detector: DetectorType | None):
+    """Offer measurements only when the zone reports them or implies support."""
+    if detector == DetectorType.WIRELESS_TEMPERATURE_HUMIDITY_DETECTOR or zone.humidity is not None:
+        yield "humidity", HikHumidity
+    if zone.temperature is not None:
+        yield "temperature", HikTemperature
+    # Some detectors report a categorical charge before the percentage (#197).
+    if zone.charge_value is not None or zone.charge is not None:
+        yield "battery", HikBatteryInfo
+    if zone.charge is not None:
+        yield "charge", HikChargeStatus
+    if zone.signal is not None:
+        yield "signal", HikSignalInfo
+    if zone.status is not None:
+        yield "status", HikStatusInfo
 
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
-    """Set up a Hikvision ax pro alarm control panel based on a config entry."""
+    """Use the snapshot already fetched by coordinator.init_device()."""
 
     coordinator: HikAxProDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id][
         DATA_COORDINATOR
     ]
-    devices = []
-    await coordinator.async_request_refresh()
     device_registry = dr.async_get(hass)
     register_siren_devices(device_registry, coordinator, entry.entry_id)
     register_peripheral_devices(device_registry, coordinator, entry.entry_id)
-    devices.extend(build_siren_sensors(coordinator, entry.entry_id))
-    devices.extend(build_peripheral_sensors(coordinator, entry.entry_id))
-    devices.extend(build_host_sensors(coordinator, entry.entry_id))
-    if coordinator.zone_status is not None:
-        for zone in coordinator.zone_status.zone_list:
-            zone_config = coordinator.devices.get(zone.zone.id)
-            detector_type: DetectorType | None
-            if zone_config is not None:
-                _LOGGER.debug("Adding zone device with config")
-                detector_type = zone_config.detector_type
-                device_registry.async_get_or_create(
-                    config_entry_id=entry.entry_id,
-                    # connections={},
-                    identifiers={
-                        (DOMAIN, str(entry.entry_id) + "-" + str(zone_config.id))
-                    },
-                    manufacturer="HikVision"
-                    if zone.zone.model is not None
-                    else "Unknown",
-                    # suggested_area=zone.zone.,
-                    name=zone_config.zone_name,
-                    via_device=(DOMAIN, str(coordinator.mac)),
-                    model=zone_device_model(zone.zone.model, detector_type),
-                    sw_version=zone.zone.version,
-                )
-            else:
-                _LOGGER.debug("Adding zone device without config")
-                detector_type = zone.zone.detector_type
-                device_registry.async_get_or_create(
-                    config_entry_id=entry.entry_id,
-                    # connections={},
-                    identifiers={
-                        (DOMAIN, str(entry.entry_id) + "-" + str(zone.zone.id))
-                    },
-                    manufacturer="HikVision"
-                    if zone.zone.model is not None
-                    else "Unknown",
-                    # suggested_area=zone.zone.,
-                    name=zone.zone.name,
-                    via_device=(DOMAIN, str(coordinator.mac)),
-                    model=zone_device_model(zone.zone.model, detector_type),
-                    sw_version=zone.zone.version,
-                )
-
-            _LOGGER.debug(
-                "Zone detector type identity %s equality %s",
-                detector_type is DetectorType.MAGNET_SHOCK_DETECTOR,
-                detector_type == DetectorType.MAGNET_SHOCK_DETECTOR,
-            )
-            if detector_type == DetectorType.WIRELESS_TEMPERATURE_HUMIDITY_DETECTOR:
-                devices.append(HikHumidity(coordinator, zone.zone, entry.entry_id))
-            # Generic Attrs
-            if zone.zone.temperature is not None:
-                devices.append(HikTemperature(coordinator, zone.zone, entry.entry_id))
-
-            # Register battery % whenever charge or chargeValue is present so the
-            # entity exists even if the first poll only had categorical charge (#197).
-            if zone.zone.charge_value is not None or zone.zone.charge is not None:
-                devices.append(HikBatteryInfo(coordinator, zone.zone, entry.entry_id))
-            if zone.zone.charge is not None:
-                devices.append(HikChargeStatus(coordinator, zone.zone, entry.entry_id))
-            if zone.zone.signal is not None:
-                devices.append(HikSignalInfo(coordinator, zone.zone, entry.entry_id))
-            if zone.zone.status is not None:
-                devices.append(HikStatusInfo(coordinator, zone.zone, entry.entry_id))
+    devices = track_diagnostics(
+        coordinator, entry, async_add_entities,
+        build_siren_sensors, build_peripheral_sensors, build_host_sensors,
+    )
+    devices.extend(
+        track_zone_entities(coordinator, entry, device_registry, async_add_entities, _zone_entities)
+    )
     _LOGGER.debug("Setting up %s sensors", len(devices))
     async_add_entities(devices, False)
 
 
-class HikTemperature(CoordinatorEntity, HikDevice, SensorEntity):
-    """Representation of Hikvision external magnet detector."""
+_STATUS_ICONS = {
+    Status.OFFLINE.value: "mdi:signal-off",
+    Status.NOT_RELATED.value: "mdi:help",
+    Status.ONLINE.value: "mdi:access-point-check",
+    Status.TRIGGER.value: "mdi:alarm-light",
+    Status.BREAK_DOWN.value: "mdi:image-broken-variant",
+    Status.HEART_BEAT_ABNORMAL.value: "mdi:heart-broken",
+}
+
+
+def _finite_number(value: object) -> float | int | None:
+    """Return finite numeric values (including 0), rejecting bools and NaN/Inf."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if isinstance(value, float) and not isfinite(value):
+        return None
+    return value
+
+
+def _nonempty_str(value: object) -> str | None:
+    """Return non-blank string values, rejecting other types."""
+    if isinstance(value, str) and value.strip():
+        return value
+    return None
+
+
+def _zone_status(value: object) -> str | None:
+    """Return the Status enum value string when valid, else None."""
+    if isinstance(value, Status):
+        return value.value
+    if isinstance(value, str):
+        try:
+            return Status(value).value
+        except ValueError:
+            return None
+    return None
+
+
+class _HikZoneSensor(CoordinatorEntity, HikDevice, SensorEntity):
+    """Shared base for zone sensors backed by the current coordinator snapshot."""
 
     coordinator: HikAxProDataUpdateCoordinator
+    _unique_key: str
+    _entity_key: str
+    _zone_field: str
+    _sensor_name: str
 
     def __init__(
         self, coordinator: HikAxProDataUpdateCoordinator, zone: Zone, entry_id: str
@@ -134,259 +132,122 @@ class HikTemperature(CoordinatorEntity, HikDevice, SensorEntity):
         super().__init__(coordinator)
         self.zone = zone
         self._ref_id = entry_id
-        self._attr_unique_id = f"{entry_id}-temp-{zone.id}"
-        self._attr_icon = "mdi:thermometer"
-        # self._attr_name = f"{self.zone.name} Temperature"
-        self._attr_device_class = SensorDeviceClass.TEMPERATURE
-        self._attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+        self._attr_unique_id = f"{entry_id}-{self._unique_key}-{zone.id}"
         self._attr_has_entity_name = True
         self.entity_id = build_entity_id(
-            SENSOR_DOMAIN, coordinator.device_name, "temperature", zone.id
-        )
-        self._attr_state_class = SensorStateClass.MEASUREMENT
-
-    @property
-    def name(self) -> str | None:
-        return "Temperature"
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
-        if self.coordinator.zones and self.coordinator.zones[self.zone.id]:
-            self._attr_native_value = cast(
-                float, self.coordinator.zones[self.zone.id].temperature
-            )
-            self._attr_available = True
-        else:
-            self._attr_native_value = None
-            self._attr_available = False
-        self.async_write_ha_state()
-
-
-class HikHumidity(CoordinatorEntity, HikDevice, SensorEntity):
-    """Representation of Hikvision external magnet detector."""
-
-    coordinator: HikAxProDataUpdateCoordinator
-
-    def __init__(
-        self, coordinator: HikAxProDataUpdateCoordinator, zone: Zone, entry_id: str
-    ) -> None:
-        """Create the entity with a DataUpdateCoordinator."""
-        super().__init__(coordinator)
-        self.zone = zone
-        self._ref_id = entry_id
-        self._attr_unique_id = f"{entry_id}-humid-{zone.id}"
-        self._attr_icon = "mdi:cloud-percent"
-        # self._attr_name = f"{self.zone.name} Humidity"
-        self._attr_device_class = SensorDeviceClass.HUMIDITY
-        self._attr_native_unit_of_measurement = PERCENTAGE
-        self._attr_state_class = SensorStateClass.MEASUREMENT
-        self._attr_has_entity_name = True
-        self.entity_id = build_entity_id(
-            SENSOR_DOMAIN, coordinator.device_name, "humidity", zone.id
+            SENSOR_DOMAIN, coordinator.device_name, self._entity_key, zone.id
         )
 
     @property
     def name(self) -> str | None:
-        return "Humidity"
+        """Return the sensor name."""
+        return self._sensor_name
 
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
-        if self.coordinator.zones and self.coordinator.zones[self.zone.id]:
-            self._attr_native_value = cast(
-                float, self.coordinator.zones[self.zone.id].humidity
-            )
-            self._attr_available = True
-        else:
-            self._attr_native_value = None
-            self._attr_available = False
-        self.async_write_ha_state()
+    def _current_zone(self) -> Zone | None:
+        return (self.coordinator.zones or {}).get(self.zone.id)
+
+    def _validate_value(self, value: object) -> float | int | str | None:
+        number = _finite_number(value)
+        if number is not None and self._zone_field in ("humidity", "charge_value"):
+            if not 0 <= number <= 100:
+                return None
+        return number
+
+    @property
+    def native_value(self) -> float | int | str | None:
+        """Read and validate the current field from the coordinator zone snapshot."""
+        zone = self._current_zone()
+        if zone is None:
+            return None
+        return self._validate_value(getattr(zone, self._zone_field, None))
+
+    @property
+    def available(self) -> bool:
+        """Return True only when the coordinator succeeded and the snapshot value is valid."""
+        return bool(super().available) and self.native_value is not None
 
 
-class HikBatteryInfo(CoordinatorEntity, HikDevice, SensorEntity):
+class HikTemperature(_HikZoneSensor):
+    """Zone temperature in degrees Celsius."""
+
+    _unique_key = "temp"
+    _entity_key = "temperature"
+    _zone_field = "temperature"
+    _sensor_name = "Temperature"
+    _attr_icon = "mdi:thermometer"
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+
+class HikHumidity(_HikZoneSensor):
+    """Relative humidity reported by the zone."""
+
+    _unique_key = "humid"
+    _entity_key = "humidity"
+    _zone_field = "humidity"
+    _sensor_name = "Humidity"
+    _attr_icon = "mdi:cloud-percent"
+    _attr_device_class = SensorDeviceClass.HUMIDITY
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+
+class HikBatteryInfo(_HikZoneSensor):
     """Representation of Hikvision battery status."""
 
-    coordinator: HikAxProDataUpdateCoordinator
-
-    def __init__(
-        self, coordinator: HikAxProDataUpdateCoordinator, zone: Zone, entry_id: str
-    ) -> None:
-        """Create the entity with a DataUpdateCoordinator."""
-        super().__init__(coordinator)
-        self.zone = zone
-        self._ref_id = entry_id
-        self._attr_unique_id = f"{entry_id}-battery-{zone.id}"
-        self._attr_icon = "mdi:battery"
-        self._attr_native_unit_of_measurement = PERCENTAGE
-        self._attr_entity_category = EntityCategory.DIAGNOSTIC
-        self._attr_state_class = SensorStateClass.MEASUREMENT
-        self._attr_device_class = SensorDeviceClass.BATTERY
-        self._attr_has_entity_name = True
-        self.entity_id = build_entity_id(
-            SENSOR_DOMAIN, coordinator.device_name, "battery", zone.id
-        )
-
-    @property
-    def name(self) -> str | None:
-        return "Battery"
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
-        if (
-            self.coordinator.zones
-            and self.coordinator.zones[self.zone.id]
-            and self.coordinator.zones[self.zone.id].charge_value is not None
-        ):
-            self._attr_native_value = cast(
-                float, self.coordinator.zones[self.zone.id].charge_value
-            )
-            self._attr_available = True
-        else:
-            self._attr_native_value = None
-            self._attr_available = False
-        self.async_write_ha_state()
+    _unique_key = "battery"
+    _entity_key = "battery"
+    _zone_field = "charge_value"
+    _sensor_name = "Battery"
+    _attr_icon = "mdi:battery"
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_device_class = SensorDeviceClass.BATTERY
 
 
-class HikChargeStatus(CoordinatorEntity, HikDevice, SensorEntity):
+class HikChargeStatus(_HikZoneSensor):
     """Categorical battery charge status (normal / lowPower / …)."""
 
-    coordinator: HikAxProDataUpdateCoordinator
+    _unique_key = "charge"
+    _entity_key = "charge"
+    _zone_field = "charge"
+    _sensor_name = "Charge status"
+    _attr_icon = "mdi:battery-heart-variant"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    def __init__(
-        self, coordinator: HikAxProDataUpdateCoordinator, zone: Zone, entry_id: str
-    ) -> None:
-        """Create the entity with a DataUpdateCoordinator."""
-        super().__init__(coordinator)
-        self.zone = zone
-        self._ref_id = entry_id
-        self._attr_unique_id = f"{entry_id}-charge-{zone.id}"
-        self._attr_icon = "mdi:battery-heart-variant"
-        self._attr_entity_category = EntityCategory.DIAGNOSTIC
-        self._attr_has_entity_name = True
-        self.entity_id = build_entity_id(
-            SENSOR_DOMAIN, coordinator.device_name, "charge", zone.id
-        )
-
-    @property
-    def name(self) -> str | None:
-        return "Charge status"
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
-        if (
-            self.coordinator.zones
-            and self.coordinator.zones[self.zone.id]
-            and self.coordinator.zones[self.zone.id].charge is not None
-        ):
-            self._attr_native_value = self.coordinator.zones[self.zone.id].charge
-            self._attr_available = True
-        else:
-            self._attr_native_value = None
-            self._attr_available = False
-        self.async_write_ha_state()
+    def _validate_value(self, value: object) -> str | None:
+        return _nonempty_str(value)
 
 
-class HikSignalInfo(CoordinatorEntity, HikDevice, SensorEntity):
+class HikSignalInfo(_HikZoneSensor):
     """Representation of Hikvision signal status."""
 
-    coordinator: HikAxProDataUpdateCoordinator
-
-    def __init__(
-        self, coordinator: HikAxProDataUpdateCoordinator, zone: Zone, entry_id: str
-    ) -> None:
-        """Create the entity with a DataUpdateCoordinator."""
-        super().__init__(coordinator)
-        self.zone = zone
-        self._ref_id = entry_id
-        self._attr_unique_id = f"{entry_id}-signal-{zone.id}"
-        self._attr_icon = "mdi:signal"
-        self._attr_device_class = SensorDeviceClass.SIGNAL_STRENGTH
-        self._attr_native_unit_of_measurement = SIGNAL_STRENGTH_DECIBELS_MILLIWATT
-        self._attr_entity_category = EntityCategory.DIAGNOSTIC
-        self._attr_state_class = SensorStateClass.MEASUREMENT
-        self._attr_has_entity_name = True
-        self.entity_id = build_entity_id(
-            SENSOR_DOMAIN, coordinator.device_name, "signal", zone.id
-        )
-
-    @property
-    def name(self) -> str | None:
-        return "Signal"
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
-        if self.coordinator.zones and self.coordinator.zones[self.zone.id]:
-            self._attr_native_value = cast(
-                float, self.coordinator.zones[self.zone.id].signal
-            )
-            self._attr_available = True
-        else:
-            self._attr_native_value = None
-            self._attr_available = False
-        self.async_write_ha_state()
+    _unique_key = "signal"
+    _entity_key = "signal"
+    _zone_field = "signal"
+    _sensor_name = "Signal"
+    _attr_icon = "mdi:signal"
+    _attr_device_class = SensorDeviceClass.SIGNAL_STRENGTH
+    _attr_native_unit_of_measurement = SIGNAL_STRENGTH_DECIBELS_MILLIWATT
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_state_class = SensorStateClass.MEASUREMENT
 
 
-class HikStatusInfo(CoordinatorEntity, HikDevice, SensorEntity):
-    """Representation of Hikvision signal status."""
+class HikStatusInfo(_HikZoneSensor):
+    """Zone status reported by the panel."""
 
-    coordinator: HikAxProDataUpdateCoordinator
+    _unique_key = "status"
+    _entity_key = "status"
+    _zone_field = "status"
+    _sensor_name = "Status"
 
-    def __init__(
-        self, coordinator: HikAxProDataUpdateCoordinator, zone: Zone, entry_id: str
-    ) -> None:
-        """Create the entity with a DataUpdateCoordinator."""
-        super().__init__(coordinator)
-        self.zone = zone
-        self._ref_id = entry_id
-        self._attr_unique_id = f"{entry_id}-status-{zone.id}"
-        self._attr_has_entity_name = True
-        self.entity_id = build_entity_id(
-            SENSOR_DOMAIN, coordinator.device_name, "status", zone.id
-        )
-        if (
-            self.coordinator.zones
-            and self.coordinator.zones[self.zone.id]
-            and self.coordinator.zones[self.zone.id].status is not None
-        ):
-            self._attr_native_value = self.coordinator.zones[self.zone.id].status.value
-
-    @property
-    def name(self) -> str | None:
-        return "Status"
+    def _validate_value(self, value: object) -> str | None:
+        return _zone_status(value)
 
     @property
     def icon(self) -> str | None:
         """Return the icon to use in the frontend, if any."""
-        if self._attr_native_value is not None:
-            if self._attr_native_value is Status.OFFLINE.value:
-                return "mdi:signal-off"
-            if self._attr_native_value is Status.NOT_RELATED:
-                return "mdi:help"
-            if self._attr_native_value is Status.ONLINE.value:
-                return "mdi:access-point-check"
-            if self._attr_native_value is Status.TRIGGER.value:
-                return "mdi:alarm-light"
-            if self._attr_native_value is Status.BREAK_DOWN.value:
-                return "mdi:image-broken-variant"
-            if self._attr_native_value is Status.HEART_BEAT_ABNORMAL.value:
-                return "mdi:heart-broken"
-        return None
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
-        if (
-            self.coordinator.zones
-            and self.coordinator.zones[self.zone.id]
-            and self.coordinator.zones[self.zone.id].status is not None
-        ):
-            self._attr_native_value = self.coordinator.zones[self.zone.id].status.value
-            self._attr_available = True
-        else:
-            self._attr_native_value = None
-            self._attr_available = False
-        self.async_write_ha_state()
+        value = self.native_value
+        return _STATUS_ICONS.get(value) if isinstance(value, str) else None

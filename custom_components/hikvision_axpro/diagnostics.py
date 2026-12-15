@@ -25,6 +25,7 @@ async def async_get_config_entry_diagnostics(
     if not coordinator.last_update_success:
         return report
     # Never serialize a config entry, device model, response or exception.
+    report["poll_comparison"] = dict(coordinator.poll_comparison)
     report["counts"] = {
         "areas": len(coordinator.sub_systems),
         "zones": len(coordinator.zones) if coordinator.zones is not None else None,

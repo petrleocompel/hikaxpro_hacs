@@ -148,6 +148,14 @@ class _AxPro:
         self.exdev_text = "{}"
         self.json_error: Exception | None = None
 
+    def peripherals_status(self):
+        response = self.make_request(EXDEV_URL, "GET", None, True)
+        if response.status_code != 200:
+            raise loaded.coordinator.hikaxpro.errors.UnexpectedResponseCodeError(
+                response.status_code, response.text
+            )
+        return response.json()
+
     def subsystem_status(self) -> dict[str, Any]:
         self.calls.append("subsystem_status")
         return {"SubSysList": []}
@@ -492,6 +500,7 @@ def test_setup_uses_the_existing_exdev_read(caplog) -> None:
     async def _refresh_once() -> None:
         coordinator._update_data()
 
+    coordinator._update_data()  # The entry initializes before platform setup.
     coordinator.async_request_refresh = _refresh_once
     registry = _Registry()
     added: list[Any] = []
@@ -541,7 +550,8 @@ def test_errors_do_not_include_the_peripheral_body(caplog) -> None:
     with caplog.at_level(logging.DEBUG):
         try:
             coordinator._update_data()
-        except loaded.coordinator.hikaxpro.errors.UnexpectedResponseCodeError as err:
+        except ValueError as err:
+            assert err.__suppress_context__
             message = str(err)
         else:
             raise AssertionError("expected the exDevStatus failure")
@@ -555,7 +565,8 @@ def test_errors_do_not_include_the_peripheral_body(caplog) -> None:
     with caplog.at_level(logging.DEBUG):
         try:
             coordinator._update_data()
-        except loaded.coordinator.hikaxpro.errors.UnexpectedResponseCodeError as err:
+        except ValueError as err:
+            assert err.__suppress_context__
             message = str(err)
         else:
             raise AssertionError("expected the JSON failure")
@@ -605,6 +616,7 @@ def test_remote_discovered_after_empty_setup_and_malformed_record() -> None:
         listeners.append(listener)
         return lambda: listeners.remove(listener)
 
+    coordinator._update_data()
     coordinator.async_request_refresh = refresh
     coordinator.async_add_listener = subscribe
     entry = SimpleNamespace(entry_id=ENTRY_A, async_on_unload=unload.append)

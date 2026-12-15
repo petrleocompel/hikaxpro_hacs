@@ -178,3 +178,31 @@ def test_wall_switch_id_zero_is_not_treated_as_missing() -> None:
     coordinator.relays_status = {}
     entity._handle_coordinator_update()
     assert entity._attr_is_on is None
+
+
+def test_missing_or_unrecognized_outputs_do_not_mean_off():
+    coordinator = _coordinator({})
+    coordinator.last_update_success = True
+    coordinator.siren_ctrl_supported = True
+    coordinator.siren_control_supported = {}
+    coordinator.sirens = {}
+    relay = _switch(coordinator)
+    siren = switch_mod.HikSirenSwitch(coordinator, 0, "entry")
+    for entity in (relay, siren):
+        assert entity.available is False
+        assert entity._attr_is_on is None
+
+    for status, expected in (
+        ("on", True), ("unknown", None), (None, None), ("off", False),
+        (model.RelayStatusEnum.NOT_RELATED, None), (model.RelayStatusEnum.ON, True),
+    ):
+        coordinator.relays_status = coordinator.sirens = {0: types.SimpleNamespace(status=status)}
+        for entity in (relay, siren):
+            entity._handle_coordinator_update()
+            assert entity.available is (expected is not None)
+            assert entity._attr_is_on is expected
+            coordinator.last_update_success = False
+            assert not entity.available
+            coordinator.last_update_success = True
+    coordinator.siren_control_supported[0] = False
+    assert not siren.available and relay.available

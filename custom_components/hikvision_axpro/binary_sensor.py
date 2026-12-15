@@ -13,7 +13,7 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -22,17 +22,16 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from . import HikAxProDataUpdateCoordinator
 from .const import DATA_COORDINATOR, DOMAIN
 from .hik_device import HikDevice
+from .entity_discovery import track_diagnostics, track_zone_entities
 from .entity_id import build_entity_id
 from .model import (
     MOTION_DETECTOR_TYPES,
     DetectorType,
     Status,
     Zone,
-    zone_device_model,
 )
 from .host_entities import build_host_binary_sensors
 from .peripheral_entities import (
-    HikRemoteBattery,
     build_peripheral_binary_sensors,
     register_peripheral_devices,
 )
@@ -44,621 +43,382 @@ from .siren_entities import (
 _LOGGER = logging.getLogger(__name__)
 
 
+def _zone_entities(zone: Zone, detector: DetectorType | None):
+    """Contact variants share one registry key for the same zone."""
+    if zone.magnet_open_status is not None:
+        if detector == DetectorType.WIRELESS_EXTERNAL_MAGNET_DETECTOR:
+            yield "magnet", HikWirelessExtMagnetDetector
+        elif detector in (DetectorType.DOOR_MAGNETIC_CONTACT_DETECTOR, DetectorType.SLIM_MAGNETIC_CONTACT):
+            yield "magnet", HikMagneticContactDetector
+    shock = zone.magnet_shock_current_status
+    if detector == DetectorType.MAGNET_SHOCK_DETECTOR and shock is not None:
+        if shock.magnet_tilt_status is not None:
+            yield "magnet-tilt", HikMagnetTiltDetector
+        if shock.magnet_open_status is not None:
+            yield "magnet-open", HikMagnetOpenDetector
+        if shock.magnet_shock_status is not None:
+            yield "magnet-shock", HikMagnetShockDetector
+    if detector in MOTION_DETECTOR_TYPES and zone.status is not None:
+        yield "motion", HikMotionDetector
+    if zone.tamper_evident is not None:
+        yield "tamper", HikTamperDetection
+    if zone.bypassed is not None:
+        yield "bypass", HikBypassDetection
+    if zone.armed is not None:
+        yield "armed", HikArmedInfo
+    if zone.alarm is not None:
+        yield "alarm", HikAlarmInfo
+    if zone.stay_away is not None:
+        yield "stayaway", HikStayAwayInfo
+    if zone.is_via_repeater is not None:
+        yield "isviarepeater", HikIsViaRepeaterInfo
+    if zone.charge is not None:
+        yield "battery-low", HikBinaryBatteryInfo
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
-    """Set up a Hikvision ax pro alarm control panel based on a config entry."""
+    """Use the snapshot already fetched by coordinator.init_device()."""
 
     coordinator: HikAxProDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id][
         DATA_COORDINATOR
     ]
-    devices = []
-    await coordinator.async_request_refresh()
     device_registry = dr.async_get(hass)
     register_siren_devices(device_registry, coordinator, entry.entry_id)
     register_peripheral_devices(device_registry, coordinator, entry.entry_id)
-    devices.extend(build_siren_binary_sensors(coordinator, entry.entry_id))
-    devices.extend(build_peripheral_binary_sensors(coordinator, entry.entry_id))
-    devices.extend(build_host_binary_sensors(coordinator, entry.entry_id))
-
-    if coordinator.zone_status is not None:
-        for zone in coordinator.zone_status.zone_list:
-            zone_config = coordinator.devices.get(zone.zone.id)
-            detector_type: DetectorType | None
-            if zone_config is not None:
-                _LOGGER.debug("Adding zone device with config")
-                detector_type = zone_config.detector_type
-                device_registry.async_get_or_create(
-                    config_entry_id=entry.entry_id,
-                    # connections={},
-                    identifiers={
-                        (DOMAIN, str(entry.entry_id) + "-" + str(zone_config.id))
-                    },
-                    manufacturer="HikVision"
-                    if zone.zone.model is not None
-                    else "Unknown",
-                    # suggested_area=zone.zone.,
-                    name=zone_config.zone_name,
-                    via_device=(DOMAIN, str(coordinator.mac)),
-                    model=zone_device_model(zone.zone.model, detector_type),
-                    sw_version=zone.zone.version,
-                )
-            else:
-                _LOGGER.debug("Adding zone device without config")
-                detector_type = zone.zone.detector_type
-                device_registry.async_get_or_create(
-                    config_entry_id=entry.entry_id,
-                    # connections={},
-                    identifiers={
-                        (DOMAIN, str(entry.entry_id) + "-" + str(zone.zone.id))
-                    },
-                    manufacturer="HikVision"
-                    if zone.zone.model is not None
-                    else "Unknown",
-                    # suggested_area=zone.zone.,
-                    name=zone.zone.name,
-                    via_device=(DOMAIN, str(coordinator.mac)),
-                    model=zone_device_model(zone.zone.model, detector_type),
-                    sw_version=zone.zone.version,
-                )
-
-            _LOGGER.debug(
-                "Zone detector type identity %s equality %s",
-                detector_type is DetectorType.MAGNET_SHOCK_DETECTOR,
-                detector_type == DetectorType.MAGNET_SHOCK_DETECTOR,
-            )
-            # Specific entity
-            if (
-                detector_type == DetectorType.WIRELESS_EXTERNAL_MAGNET_DETECTOR
-                and zone.zone.magnet_open_status is not None
-            ):
-                devices.append(
-                    HikWirelessExtMagnetDetector(coordinator, zone.zone, entry.entry_id)
-                )
-            if (
-                detector_type
-                in (
-                    DetectorType.DOOR_MAGNETIC_CONTACT_DETECTOR,
-                    DetectorType.SLIM_MAGNETIC_CONTACT,
-                )
-                and zone.zone.magnet_open_status is not None
-            ):
-                devices.append(
-                    HikMagneticContactDetector(coordinator, zone.zone, entry.entry_id)
-                )
-            if (
-                detector_type is DetectorType.MAGNET_SHOCK_DETECTOR
-                and zone.zone.magnet_shock_current_status is not None
-            ):
-                if zone.zone.magnet_shock_current_status.magnet_tilt_status is not None:
-                    devices.append(
-                        HikMagnetTiltDetector(coordinator, zone.zone, entry.entry_id)
-                    )
-                if zone.zone.magnet_shock_current_status.magnet_open_status is not None:
-                    devices.append(
-                        HikMagnetOpenDetector(coordinator, zone.zone, entry.entry_id)
-                    )
-                if (
-                    zone.zone.magnet_shock_current_status.magnet_shock_status
-                    is not None
-                ):
-                    devices.append(
-                        HikMagnetShockDetector(coordinator, zone.zone, entry.entry_id)
-                    )
-            if (
-                detector_type in MOTION_DETECTOR_TYPES
-                and zone.zone.status is not None
-            ):
-                devices.append(
-                    HikMotionDetector(coordinator, zone.zone, entry.entry_id)
-                )
-            if zone.zone.tamper_evident is not None:
-                devices.append(
-                    HikTamperDetection(coordinator, zone.zone, entry.entry_id)
-                )
-            if zone.zone.bypassed is not None:
-                devices.append(
-                    HikBypassDetection(coordinator, zone.zone, entry.entry_id)
-                )
-            if zone.zone.armed is not None:
-                devices.append(HikArmedInfo(coordinator, zone.zone, entry.entry_id))
-            if zone.zone.alarm is not None:
-                devices.append(HikAlarmInfo(coordinator, zone.zone, entry.entry_id))
-            if zone.zone.stay_away is not None:
-                devices.append(HikStayAwayInfo(coordinator, zone.zone, entry.entry_id))
-            if zone.zone.is_via_repeater is not None:
-                devices.append(
-                    HikIsViaRepeaterInfo(coordinator, zone.zone, entry.entry_id)
-                )
-            if zone.zone.charge is not None:
-                devices.append(
-                    HikBinaryBatteryInfo(coordinator, zone.zone, entry.entry_id)
-                )
+    devices = track_diagnostics(
+        coordinator, entry, async_add_entities,
+        build_siren_binary_sensors, build_peripheral_binary_sensors, build_host_binary_sensors,
+    )
+    devices.extend(
+        track_zone_entities(coordinator, entry, device_registry, async_add_entities, _zone_entities)
+    )
     _LOGGER.debug("Setting up %s binary sensors", len(devices))
     async_add_entities(devices, False)
 
-    # Keep known IDs when a remote disappears. Its existing entity can recover.
-    known_remotes = set(coordinator.remotes)
 
-    @callback
-    def discover_remotes() -> None:
-        if not coordinator.last_update_success:
-            return
-        new_ids = coordinator.remotes.keys() - known_remotes
-        if new_ids:
-            async_add_entities([
-                HikRemoteBattery(coordinator, entry.entry_id, remote_id)
-                for remote_id in sorted(new_ids)
-            ])
-            known_remotes.update(new_ids)
-
-    entry.async_on_unload(coordinator.async_add_listener(discover_remotes))
+def _zone_record(coordinator, zone_id: int):
+    """Current zone snapshot. Id 0 is a real zone; a missing map is absent."""
+    zones = getattr(coordinator, "zones", None)
+    if isinstance(zones, dict):
+        return zones.get(zone_id)
+    return None
 
 
-class HikWirelessExtMagnetDetector(CoordinatorEntity, HikDevice, BinarySensorEntity):
-    """Representation of Hikvision external magnet detector."""
+def _strict_bool(value) -> bool | None:
+    """Real booleans only. False is a state; 0 and 1 are not."""
+    if isinstance(value, bool):
+        return value
+    return None
+
+
+def _zone_flag(zone, field: str) -> bool | None:
+    if zone is None:
+        return None
+    return _strict_bool(getattr(zone, field, None))
+
+
+def _shock_flag(zone, field: str) -> bool | None:
+    """One nested magnet/shock field. A sibling flag does not fill it in."""
+    if zone is None:
+        return None
+    nested = getattr(zone, "magnet_shock_current_status", None)
+    if nested is None:
+        return None
+    return _strict_bool(getattr(nested, field, None))
+
+
+def _motion_on(zone) -> bool | None:
+    """Trigger is on. Any other parsed Status is off. Anything else is unknown."""
+    if zone is None:
+        return None
+    status = getattr(zone, "status", None)
+    if not isinstance(status, Status):
+        return None
+    return status is Status.TRIGGER
+
+
+# Same two charge words as the remote low-battery sensor. Other strings are unknown.
+_CHARGE_IS_LOW = {"normal": False, "lowPower": True}
+
+
+def _battery_low(zone) -> bool | None:
+    if zone is None:
+        return None
+    charge = getattr(zone, "charge", None)
+    if not isinstance(charge, str):
+        return None
+    return _CHARGE_IS_LOW.get(charge)
+
+
+def _armed_unlocked(zone) -> bool | None:
+    """Lock class: armed is Locked (off), disarmed is Unlocked (on)."""
+    armed = _zone_flag(zone, "armed")
+    if armed is None:
+        return None
+    return not armed
+
+
+def _magnet_icon(is_on: bool | None) -> str:
+    if is_on is True:
+        return "mdi:magnet-on"
+    if is_on is False:
+        return "mdi:magnet"
+    return "mdi:help"
+
+
+class _HikZoneBinary(CoordinatorEntity, HikDevice, BinarySensorEntity):
+    """Live zone flag from the coordinator snapshot.
+
+    A missing zone, a missing optional field, or an invalid value leaves
+    ``is_on`` unknown and the public entity unavailable. A failed refresh
+    also marks the entity unavailable, even if the previous snapshot remains.
+    The inherited coordinator update only writes HA state.
+    """
 
     coordinator: HikAxProDataUpdateCoordinator
 
     def __init__(
-        self, coordinator: HikAxProDataUpdateCoordinator, zone: Zone, entry_id: str
+        self,
+        coordinator: HikAxProDataUpdateCoordinator,
+        zone: Zone,
+        entry_id: str,
+        *,
+        key: str,
+        device_class: BinarySensorDeviceClass,
+        icon: str | None = None,
+        diagnostic: bool = False,
     ) -> None:
         """Create the entity with a DataUpdateCoordinator."""
         super().__init__(coordinator)
         self.zone = zone
         self._ref_id = entry_id
-        self._attr_unique_id = f"{entry_id}-magnet-{zone.id}"
-        self._attr_icon = "mdi:magnet"
-        self._attr_device_class = BinarySensorDeviceClass.SAFETY
+        self._attr_unique_id = f"{entry_id}-{key}-{zone.id}"
+        self._attr_device_class = device_class
         self._attr_has_entity_name = True
+        if icon is not None:
+            self._attr_icon = icon
+        if diagnostic:
+            self._attr_entity_category = EntityCategory.DIAGNOSTIC
         self.entity_id = build_entity_id(
-            SENSOR_DOMAIN, coordinator.device_name, "magnet", zone.id
+            SENSOR_DOMAIN, coordinator.device_name, key, zone.id
         )
+
+    def _current_zone(self):
+        return _zone_record(self.coordinator, self.zone.id)
+
+    def _value(self, zone) -> bool | None:
+        raise NotImplementedError
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return the current flag, or None when it cannot be read."""
+        return self._value(self._current_zone())
+
+    @property
+    def available(self) -> bool:
+        """False when the last update failed or the current value is unknown."""
+        return super().available and self.is_on is not None
+
+
+class _MagnetIcons:
+    """Magnet glyph follows the live flag, including before the first push."""
+
+    @property
+    def icon(self) -> str:
+        chosen = _magnet_icon(self.is_on)
+        self._attr_icon = chosen
+        return chosen
+
+
+class _HikMagnetPresence(_MagnetIcons, _HikZoneBinary):
+    """Top-level magnet open flag. The nested shock copy is a different sensor."""
 
     @property
     def name(self) -> str | None:
         return "Magnet presence"
 
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
-        if self.coordinator.zones and self.coordinator.zones[self.zone.id]:
-            value = self.coordinator.zones[self.zone.id].magnet_open_status
-            if value is True:
-                self._attr_is_on = value
-                self._attr_available = True
-                self._attr_icon = "mdi:magnet-on"
-            elif value is False:
-                self._attr_is_on = value
-                self._attr_available = True
-                self._attr_icon = "mdi:magnet"
-            else:
-                self._attr_is_on = None
-                self._attr_state = None
-                self._attr_available = False
-                self._attr_icon = "mdi:help"
-        else:
-            self._attr_is_on = None
-            self._attr_state = None
-            self._attr_available = False
-            self._attr_icon = "mdi:help"
-        self.async_write_ha_state()
-
-    @property
-    def is_on(self) -> bool | None:
-        """Return true if the binary sensor is on."""
-        if self.coordinator.zones and self.coordinator.zones[self.zone.id]:
-            value = self.coordinator.zones[self.zone.id].magnet_open_status
-            if value is True or value is False:
-                return value
-        return None
+    def _value(self, zone) -> bool | None:
+        return _zone_flag(zone, "magnet_open_status")
 
 
-class HikMagneticContactDetector(CoordinatorEntity, HikDevice, BinarySensorEntity):
+class HikWirelessExtMagnetDetector(_HikMagnetPresence):
     """Representation of Hikvision external magnet detector."""
-
-    coordinator: HikAxProDataUpdateCoordinator
 
     def __init__(
         self, coordinator: HikAxProDataUpdateCoordinator, zone: Zone, entry_id: str
     ) -> None:
         """Create the entity with a DataUpdateCoordinator."""
-        super().__init__(coordinator)
-        self.zone = zone
-        self._ref_id = entry_id
-        self._attr_unique_id = f"{entry_id}-magnet-{zone.id}"
-        self._attr_device_class = BinarySensorDeviceClass.SAFETY
-        self._attr_has_entity_name = True
-        self.entity_id = build_entity_id(
-            SENSOR_DOMAIN, coordinator.device_name, "magnet", zone.id
+        super().__init__(
+            coordinator,
+            zone,
+            entry_id,
+            key="magnet",
+            device_class=BinarySensorDeviceClass.SAFETY,
+            icon="mdi:magnet",
         )
 
-    @property
-    def name(self) -> str | None:
-        return "Magnet presence"
 
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
-        if self.coordinator.zones and self.coordinator.zones[self.zone.id]:
-            value = self.coordinator.zones[self.zone.id].magnet_open_status
-            if value is True:
-                self._attr_is_on = value
-                self._attr_available = True
-                self._attr_icon = "mdi:magnet-on"
-            elif value is False:
-                self._attr_is_on = value
-                self._attr_available = True
-                self._attr_icon = "mdi:magnet"
-            else:
-                self._attr_is_on = None
-                self._attr_state = None
-                self._attr_available = False
-                self._attr_icon = "mdi:help"
-        else:
-            self._attr_is_on = None
-            self._attr_state = None
-            self._attr_available = False
-            self._attr_icon = "mdi:help"
-        self.async_write_ha_state()
-
-    @property
-    def is_on(self) -> bool | None:
-        """Return true if the binary sensor is on."""
-        if self.coordinator.zones and self.coordinator.zones[self.zone.id]:
-            value = self.coordinator.zones[self.zone.id].magnet_open_status
-            if value is True or value is False:
-                return value
-        return None
-
-
-class HikMagnetShockDetector(CoordinatorEntity, HikDevice, BinarySensorEntity):
+class HikMagneticContactDetector(_HikMagnetPresence):
     """Representation of Hikvision external magnet detector."""
-
-    coordinator: HikAxProDataUpdateCoordinator
 
     def __init__(
         self, coordinator: HikAxProDataUpdateCoordinator, zone: Zone, entry_id: str
     ) -> None:
         """Create the entity with a DataUpdateCoordinator."""
-        super().__init__(coordinator)
-        self.zone = zone
-        self._ref_id = entry_id
-        self._attr_unique_id = f"{entry_id}-magnet-shock-{zone.id}"
-        self._attr_device_class = BinarySensorDeviceClass.SAFETY
-        self._attr_has_entity_name = True
-        self.entity_id = build_entity_id(
-            SENSOR_DOMAIN, coordinator.device_name, "magnet-shock", zone.id
+        super().__init__(
+            coordinator,
+            zone,
+            entry_id,
+            key="magnet",
+            device_class=BinarySensorDeviceClass.SAFETY,
+        )
+
+
+class HikMagnetShockDetector(_MagnetIcons, _HikZoneBinary):
+    """Representation of Hikvision external magnet detector."""
+
+    def __init__(
+        self, coordinator: HikAxProDataUpdateCoordinator, zone: Zone, entry_id: str
+    ) -> None:
+        """Create the entity with a DataUpdateCoordinator."""
+        super().__init__(
+            coordinator,
+            zone,
+            entry_id,
+            key="magnet-shock",
+            device_class=BinarySensorDeviceClass.SAFETY,
         )
 
     @property
     def name(self) -> str | None:
         return "Magnet shock detection"
 
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
-        if (
-            self.coordinator.zones
-            and self.coordinator.zones[self.zone.id]
-            and self.coordinator.zones[self.zone.id].magnet_shock_current_status
-        ):
-            value = self.coordinator.zones[
-                self.zone.id
-            ].magnet_shock_current_status.magnet_shock_status
-            if value is True:
-                self._attr_is_on = value
-                self._attr_available = True
-                self._attr_icon = "mdi:magnet-on"
-            elif value is False:
-                self._attr_is_on = value
-                self._attr_available = True
-                self._attr_icon = "mdi:magnet"
-            else:
-                self._attr_is_on = None
-                self._attr_available = False
-                self._attr_icon = "mdi:help"
-        else:
-            self._attr_is_on = None
-            self._attr_available = False
-            self._attr_icon = "mdi:help"
-        self.async_write_ha_state()
-
-    @property
-    def is_on(self) -> bool | None:
-        """Return true if the binary sensor is on."""
-        if (
-            self.coordinator.zones
-            and self.coordinator.zones[self.zone.id]
-            and self.coordinator.zones[self.zone.id].magnet_shock_current_status
-        ):
-            return self.coordinator.zones[
-                self.zone.id
-            ].magnet_shock_current_status.magnet_shock_status
-        else:
-            return None
+    def _value(self, zone) -> bool | None:
+        return _shock_flag(zone, "magnet_shock_status")
 
 
-class HikMagnetOpenDetector(CoordinatorEntity, HikDevice, BinarySensorEntity):
+class HikMagnetOpenDetector(_MagnetIcons, _HikZoneBinary):
     """Representation of Hikvision external magnet detector."""
-
-    coordinator: HikAxProDataUpdateCoordinator
 
     def __init__(
         self, coordinator: HikAxProDataUpdateCoordinator, zone: Zone, entry_id: str
     ) -> None:
         """Create the entity with a DataUpdateCoordinator."""
-        super().__init__(coordinator)
-        self.zone = zone
-        self._ref_id = entry_id
-        self._attr_unique_id = f"{entry_id}-magnet-open-{zone.id}"
-        self._attr_device_class = BinarySensorDeviceClass.SAFETY
-        self._attr_has_entity_name = True
-        self.entity_id = build_entity_id(
-            SENSOR_DOMAIN, coordinator.device_name, "magnet-open", zone.id
+        super().__init__(
+            coordinator,
+            zone,
+            entry_id,
+            key="magnet-open",
+            device_class=BinarySensorDeviceClass.SAFETY,
         )
 
     @property
     def name(self) -> str | None:
         return "Magnet open detection"
 
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
-        if (
-            self.coordinator.zones
-            and self.coordinator.zones[self.zone.id]
-            and self.coordinator.zones[self.zone.id].magnet_shock_current_status
-        ):
-            value = self.coordinator.zones[
-                self.zone.id
-            ].magnet_shock_current_status.magnet_open_status
-            if value is True:
-                self._attr_is_on = value
-                self._attr_available = True
-                self._attr_icon = "mdi:magnet-on"
-            elif value is False:
-                self._attr_is_on = value
-                self._attr_available = True
-                self._attr_icon = "mdi:magnet"
-            else:
-                self._attr_is_on = None
-                self._attr_available = False
-                self._attr_icon = "mdi:help"
-        else:
-            self._attr_is_on = None
-            self._attr_available = False
-            self._attr_icon = "mdi:help"
-        self.async_write_ha_state()
-
-    @property
-    def is_on(self) -> bool | None:
-        """Return true if the binary sensor is on."""
-        if (
-            self.coordinator.zones
-            and self.coordinator.zones[self.zone.id]
-            and self.coordinator.zones[self.zone.id].magnet_shock_current_status
-        ):
-            return self.coordinator.zones[
-                self.zone.id
-            ].magnet_shock_current_status.magnet_open_status
-        else:
-            return None
+    def _value(self, zone) -> bool | None:
+        return _shock_flag(zone, "magnet_open_status")
 
 
-class HikMagnetTiltDetector(CoordinatorEntity, HikDevice, BinarySensorEntity):
+class HikMagnetTiltDetector(_MagnetIcons, _HikZoneBinary):
     """Representation of Hikvision external magnet detector."""
-
-    coordinator: HikAxProDataUpdateCoordinator
 
     def __init__(
         self, coordinator: HikAxProDataUpdateCoordinator, zone: Zone, entry_id: str
     ) -> None:
         """Create the entity with a DataUpdateCoordinator."""
-        super().__init__(coordinator)
-        self.zone = zone
-        self._ref_id = entry_id
-        self._attr_unique_id = f"{entry_id}-magnet-tilt-{zone.id}"
-        self._attr_device_class = BinarySensorDeviceClass.SAFETY
-        self._attr_has_entity_name = True
-        self.entity_id = build_entity_id(
-            SENSOR_DOMAIN, coordinator.device_name, "magnet-tilt", zone.id
+        super().__init__(
+            coordinator,
+            zone,
+            entry_id,
+            key="magnet-tilt",
+            device_class=BinarySensorDeviceClass.SAFETY,
         )
 
     @property
     def name(self) -> str | None:
         return "Magnet tilt detection"
 
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
-        if (
-            self.coordinator.zones
-            and self.coordinator.zones[self.zone.id]
-            and self.coordinator.zones[self.zone.id].magnet_shock_current_status
-        ):
-            value = self.coordinator.zones[
-                self.zone.id
-            ].magnet_shock_current_status.magnet_tilt_status
-            if value is True:
-                self._attr_is_on = value
-                self._attr_available = True
-                self._attr_icon = "mdi:magnet-on"
-            elif value is False:
-                self._attr_is_on = value
-                self._attr_available = True
-                self._attr_icon = "mdi:magnet"
-            else:
-                self._attr_is_on = None
-                self._attr_available = False
-                self._attr_icon = "mdi:help"
-        else:
-            self._attr_is_on = None
-            self._attr_available = False
-            self._attr_icon = "mdi:help"
-        self.async_write_ha_state()
-
-    @property
-    def is_on(self) -> bool | None:
-        """Return true if the binary sensor is on."""
-        if (
-            self.coordinator.zones
-            and self.coordinator.zones[self.zone.id]
-            and self.coordinator.zones[self.zone.id].magnet_shock_current_status
-        ):
-            return self.coordinator.zones[
-                self.zone.id
-            ].magnet_shock_current_status.magnet_tilt_status
-        else:
-            return None
+    def _value(self, zone) -> bool | None:
+        return _shock_flag(zone, "magnet_tilt_status")
 
 
-class HikMotionDetector(CoordinatorEntity, HikDevice, BinarySensorEntity):
+class HikMotionDetector(_HikZoneBinary):
     """Representation of Hikvision PIR / motion detector."""
-
-    coordinator: HikAxProDataUpdateCoordinator
 
     def __init__(
         self, coordinator: HikAxProDataUpdateCoordinator, zone: Zone, entry_id: str
     ) -> None:
         """Create the entity with a DataUpdateCoordinator."""
-        super().__init__(coordinator)
-        self.zone = zone
-        self._ref_id = entry_id
-        self._attr_unique_id = f"{entry_id}-motion-{zone.id}"
-        self._attr_device_class = BinarySensorDeviceClass.MOTION
-        self._attr_has_entity_name = True
-        self.entity_id = build_entity_id(
-            SENSOR_DOMAIN, coordinator.device_name, "motion", zone.id
+        super().__init__(
+            coordinator,
+            zone,
+            entry_id,
+            key="motion",
+            device_class=BinarySensorDeviceClass.MOTION,
         )
 
     @property
     def name(self) -> str | None:
         return "Motion"
 
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
-        if (
-            self.coordinator.zones
-            and self.coordinator.zones[self.zone.id]
-            and self.coordinator.zones[self.zone.id].status is not None
-        ):
-            triggered = (
-                self.coordinator.zones[self.zone.id].status is Status.TRIGGER
-            )
-            self._attr_is_on = triggered
-            self._attr_available = True
-        else:
-            self._attr_is_on = None
-            self._attr_available = False
-        self.async_write_ha_state()
-
-    @property
-    def is_on(self) -> bool | None:
-        """Return true if the binary sensor is on."""
-        if (
-            self.coordinator.zones
-            and self.coordinator.zones[self.zone.id]
-            and self.coordinator.zones[self.zone.id].status is not None
-        ):
-            return self.coordinator.zones[self.zone.id].status is Status.TRIGGER
-        return None
+    def _value(self, zone) -> bool | None:
+        return _motion_on(zone)
 
 
-class HikTamperDetection(CoordinatorEntity, HikDevice, BinarySensorEntity):
+class HikTamperDetection(_HikZoneBinary):
     """Representation of Hikvision tamper detection."""
-
-    coordinator: HikAxProDataUpdateCoordinator
 
     def __init__(
         self, coordinator: HikAxProDataUpdateCoordinator, zone: Zone, entry_id: str
     ) -> None:
         """Create the entity with a DataUpdateCoordinator."""
-        super().__init__(coordinator)
-        self.zone = zone
-        self._ref_id = entry_id
-        self._attr_unique_id = f"{entry_id}-tamper-{zone.id}"
-        self._attr_icon = "mdi:electric-switch"
-        self._attr_device_class = BinarySensorDeviceClass.TAMPER
-        self._attr_entity_category = EntityCategory.DIAGNOSTIC
-        self._attr_has_entity_name = True
-        self.entity_id = build_entity_id(
-            SENSOR_DOMAIN, coordinator.device_name, "tamper", zone.id
+        super().__init__(
+            coordinator,
+            zone,
+            entry_id,
+            key="tamper",
+            device_class=BinarySensorDeviceClass.TAMPER,
+            icon="mdi:electric-switch",
+            diagnostic=True,
         )
 
     @property
     def name(self) -> str | None:
         return "Tamper"
 
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
-        self.async_write_ha_state()
-        if self.coordinator.zones and self.coordinator.zones[self.zone.id]:
-            value = self.coordinator.zones[self.zone.id].tamper_evident
-            self._attr_is_on = value
-            self._attr_available = True
-        else:
-            self._attr_state = None
-            self._attr_available = False
-
-    @property
-    def is_on(self) -> bool | None:
-        """Return true if the binary sensor is on."""
-        if self.coordinator.zones and self.coordinator.zones[self.zone.id]:
-            return self.coordinator.zones[self.zone.id].tamper_evident
-        else:
-            return False
+    def _value(self, zone) -> bool | None:
+        return _zone_flag(zone, "tamper_evident")
 
 
-class HikBypassDetection(CoordinatorEntity, HikDevice, BinarySensorEntity):
+class HikBypassDetection(_HikZoneBinary):
     """Representation of Hikvision bypass detection."""
-
-    coordinator: HikAxProDataUpdateCoordinator
 
     def __init__(
         self, coordinator: HikAxProDataUpdateCoordinator, zone: Zone, entry_id: str
     ) -> None:
         """Create the entity with a DataUpdateCoordinator."""
-        super().__init__(coordinator)
-        self.zone = zone
-        self._ref_id = entry_id
-        self._attr_unique_id = f"{entry_id}-bypass-{zone.id}"
-        self._attr_icon = "mdi:alarm-light-off"
-        self._attr_device_class = BinarySensorDeviceClass.SAFETY
-        self._attr_entity_category = EntityCategory.DIAGNOSTIC
-        self._attr_has_entity_name = True
-        self.entity_id = build_entity_id(
-            SENSOR_DOMAIN, coordinator.device_name, "bypass", zone.id
+        super().__init__(
+            coordinator,
+            zone,
+            entry_id,
+            key="bypass",
+            device_class=BinarySensorDeviceClass.SAFETY,
+            icon="mdi:alarm-light-off",
+            diagnostic=True,
         )
 
     @property
     def name(self) -> str | None:
         return "Bypass"
 
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
-        self.async_write_ha_state()
-        if self.coordinator.zones and self.coordinator.zones[self.zone.id]:
-            value = self.coordinator.zones[self.zone.id].bypassed
-            self._attr_is_on = value
-            self._attr_available = True
-        else:
-            self._attr_is_on = None
-            self._attr_available = False
-
-    @property
-    def is_on(self) -> bool | None:
-        """Return true if the binary sensor is on."""
-        if self.coordinator.zones and self.coordinator.zones[self.zone.id]:
-            return self.coordinator.zones[self.zone.id].bypassed
-        else:
-            return False
+    def _value(self, zone) -> bool | None:
+        return _zone_flag(zone, "bypassed")
 
 
-class HikArmedInfo(CoordinatorEntity, HikDevice, BinarySensorEntity):
+class HikArmedInfo(_HikZoneBinary):
     """Zone armed diagnostic.
 
     Device class lock shows on as Unlocked and off as Locked. zone.armed stays
@@ -666,22 +426,18 @@ class HikArmedInfo(CoordinatorEntity, HikDevice, BinarySensorEntity):
     armed flag is unknown, and the entity is unavailable.
     """
 
-    coordinator: HikAxProDataUpdateCoordinator
-
     def __init__(
         self, coordinator: HikAxProDataUpdateCoordinator, zone: Zone, entry_id: str
     ) -> None:
         """Create the entity with a DataUpdateCoordinator."""
-        super().__init__(coordinator)
-        self.zone = zone
-        self._ref_id = entry_id
-        self._attr_unique_id = f"{entry_id}-armed-{zone.id}"
-        self._attr_icon = "mdi:lock"
-        self._attr_device_class = BinarySensorDeviceClass.LOCK
-        self._attr_entity_category = EntityCategory.DIAGNOSTIC
-        self._attr_has_entity_name = True
-        self.entity_id = build_entity_id(
-            SENSOR_DOMAIN, coordinator.device_name, "armed", zone.id
+        super().__init__(
+            coordinator,
+            zone,
+            entry_id,
+            key="armed",
+            device_class=BinarySensorDeviceClass.LOCK,
+            icon="mdi:lock",
+            diagnostic=True,
         )
 
     @property
@@ -691,203 +447,112 @@ class HikArmedInfo(CoordinatorEntity, HikDevice, BinarySensorEntity):
     @property
     def is_on(self) -> bool | None:
         """Return False when armed (Locked) and True when disarmed (Unlocked)."""
-        zone = (self.coordinator.zones or {}).get(self.zone.id)
-        armed = getattr(zone, "armed", None)
-        return not armed if isinstance(armed, bool) else None
+        return super().is_on
 
     @property
     def available(self) -> bool:
         """False until a successful refresh has a boolean armed flag."""
-        return super().available and self.is_on is not None
+        return super().available
+
+    def _value(self, zone) -> bool | None:
+        return _armed_unlocked(zone)
 
 
-class HikAlarmInfo(CoordinatorEntity, HikDevice, BinarySensorEntity):
+class HikAlarmInfo(_HikZoneBinary):
     """Representation of Hikvision alarm status."""
-
-    coordinator: HikAxProDataUpdateCoordinator
 
     def __init__(
         self, coordinator: HikAxProDataUpdateCoordinator, zone: Zone, entry_id: str
     ) -> None:
         """Create the entity with a DataUpdateCoordinator."""
-        super().__init__(coordinator)
-        self.zone = zone
-        self._ref_id = entry_id
-        self._attr_unique_id = f"{entry_id}-alarm-{zone.id}"
-        self._attr_icon = "mdi:alarm-light"
-        self._attr_device_class = BinarySensorDeviceClass.LOCK
-        self._attr_entity_category = EntityCategory.DIAGNOSTIC
-        self._attr_has_entity_name = True
-        self.entity_id = build_entity_id(
-            SENSOR_DOMAIN, coordinator.device_name, "alarm", zone.id
+        super().__init__(
+            coordinator,
+            zone,
+            entry_id,
+            key="alarm",
+            device_class=BinarySensorDeviceClass.LOCK,
+            icon="mdi:alarm-light",
+            diagnostic=True,
         )
 
     @property
     def name(self) -> str | None:
         return "Alarm"
 
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
-        self.async_write_ha_state()
-        if self.coordinator.zones and self.coordinator.zones[self.zone.id]:
-            value = self.coordinator.zones[self.zone.id].alarm
-            self._attr_is_on = value
-            self._attr_available = True
-        else:
-            self._attr_is_on = None
-            self._attr_available = False
-
-    @property
-    def is_on(self) -> bool | None:
-        """Return true if the binary sensor is on."""
-        if self.coordinator.zones and self.coordinator.zones[self.zone.id]:
-            return self.coordinator.zones[self.zone.id].alarm
-        else:
-            return False
+    def _value(self, zone) -> bool | None:
+        return _zone_flag(zone, "alarm")
 
 
-class HikStayAwayInfo(CoordinatorEntity, HikDevice, BinarySensorEntity):
+class HikStayAwayInfo(_HikZoneBinary):
     """Representation of Hikvision Stay away status."""
-
-    coordinator: HikAxProDataUpdateCoordinator
 
     def __init__(
         self, coordinator: HikAxProDataUpdateCoordinator, zone: Zone, entry_id: str
     ) -> None:
         """Create the entity with a DataUpdateCoordinator."""
-        super().__init__(coordinator)
-        self.zone = zone
-        self._ref_id = entry_id
-        self._attr_unique_id = f"{entry_id}-stayaway-{zone.id}"
-        self._attr_icon = "mdi:shield-lock-outline"
-        self._attr_device_class = BinarySensorDeviceClass.LOCK
-        self._attr_entity_category = EntityCategory.DIAGNOSTIC
-        self._attr_has_entity_name = True
-        self.entity_id = build_entity_id(
-            SENSOR_DOMAIN, coordinator.device_name, "stayaway", zone.id
+        super().__init__(
+            coordinator,
+            zone,
+            entry_id,
+            key="stayaway",
+            device_class=BinarySensorDeviceClass.LOCK,
+            icon="mdi:shield-lock-outline",
+            diagnostic=True,
         )
 
     @property
     def name(self) -> str | None:
         return "Stay away"
 
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
-        self.async_write_ha_state()
-        if self.coordinator.zones and self.coordinator.zones[self.zone.id]:
-            value = self.coordinator.zones[self.zone.id].stay_away
-            self._attr_is_on = value
-            self._attr_available = True
-        else:
-            self._attr_is_on = None
-            self._attr_available = False
-
-    @property
-    def is_on(self) -> bool | None:
-        """Return true if the binary sensor is on."""
-        if self.coordinator.zones and self.coordinator.zones[self.zone.id]:
-            return self.coordinator.zones[self.zone.id].stay_away
-        else:
-            return False
+    def _value(self, zone) -> bool | None:
+        return _zone_flag(zone, "stay_away")
 
 
-class HikIsViaRepeaterInfo(CoordinatorEntity, HikDevice, BinarySensorEntity):
+class HikIsViaRepeaterInfo(_HikZoneBinary):
     """Representation of Hikvision is via repeater status."""
-
-    coordinator: HikAxProDataUpdateCoordinator
 
     def __init__(
         self, coordinator: HikAxProDataUpdateCoordinator, zone: Zone, entry_id: str
     ) -> None:
         """Create the entity with a DataUpdateCoordinator."""
-        super().__init__(coordinator)
-        self.zone = zone
-        self._ref_id = entry_id
-        self._attr_unique_id = f"{entry_id}-isviarepeater-{zone.id}"
-        self._attr_icon = "mdi:google-circles-extended"
-        self._attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
-        self._attr_entity_category = EntityCategory.DIAGNOSTIC
-        self._attr_has_entity_name = True
-        self.entity_id = build_entity_id(
-            SENSOR_DOMAIN, coordinator.device_name, "isviarepeater", zone.id
+        super().__init__(
+            coordinator,
+            zone,
+            entry_id,
+            key="isviarepeater",
+            device_class=BinarySensorDeviceClass.CONNECTIVITY,
+            icon="mdi:google-circles-extended",
+            diagnostic=True,
         )
 
     @property
     def name(self) -> str | None:
         return "Is via repeater"
 
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
-        self.async_write_ha_state()
-        if self.coordinator.zones and self.coordinator.zones[self.zone.id]:
-            value = self.coordinator.zones[self.zone.id].is_via_repeater
-            self._attr_is_on = value
-            self._attr_available = True
-        else:
-            self._attr_is_on = None
-            self._attr_available = False
-
-    @property
-    def is_on(self) -> bool | None:
-        """Return true if the binary sensor is on."""
-        if self.coordinator.zones and self.coordinator.zones[self.zone.id]:
-            return self.coordinator.zones[self.zone.id].is_via_repeater
-        else:
-            return False
+    def _value(self, zone) -> bool | None:
+        return _zone_flag(zone, "is_via_repeater")
 
 
-class HikBinaryBatteryInfo(CoordinatorEntity, HikDevice, BinarySensorEntity):
+class HikBinaryBatteryInfo(_HikZoneBinary):
     """Representation of Hikvision binary battery info."""
-
-    coordinator: HikAxProDataUpdateCoordinator
 
     def __init__(
         self, coordinator: HikAxProDataUpdateCoordinator, zone: Zone, entry_id: str
     ) -> None:
         """Create the entity with a DataUpdateCoordinator."""
-        super().__init__(coordinator)
-        self.zone = zone
-        self._ref_id = entry_id
-        self._attr_unique_id = f"{entry_id}-battery-low-{zone.id}"
-        self._attr_icon = "mdi:battery"
-        self._attr_device_class = BinarySensorDeviceClass.BATTERY
-        self._attr_entity_category = EntityCategory.DIAGNOSTIC
-        self._attr_has_entity_name = True
-        self.entity_id = build_entity_id(
-            SENSOR_DOMAIN, coordinator.device_name, "battery-low", zone.id
+        super().__init__(
+            coordinator,
+            zone,
+            entry_id,
+            key="battery-low",
+            device_class=BinarySensorDeviceClass.BATTERY,
+            icon="mdi:battery",
+            diagnostic=True,
         )
 
     @property
     def name(self) -> str | None:
         return "Battery low"
 
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
-        if (
-            self.coordinator.zones
-            and self.coordinator.zones[self.zone.id]
-            and self.coordinator.zones[self.zone.id].charge is not None
-        ):
-            value = self.coordinator.zones[self.zone.id].charge == "lowPower"
-            self._attr_is_on = value
-            self._attr_available = True
-        else:
-            self._attr_is_on = None
-            self._attr_available = False
-        self.async_write_ha_state()
-
-    @property
-    def is_on(self) -> bool | None:
-        """Return true if the binary sensor is on."""
-        if (
-            self.coordinator.zones
-            and self.coordinator.zones[self.zone.id]
-            and self.coordinator.zones[self.zone.id].charge is not None
-        ):
-            return self.coordinator.zones[self.zone.id].charge == "lowPower"
-        else:
-            return False
+    def _value(self, zone) -> bool | None:
+        return _battery_low(zone)

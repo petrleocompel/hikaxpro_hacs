@@ -18,7 +18,7 @@ from homeassistant.components.switch import (
 from . import HikAxProDataUpdateCoordinator
 from .const import DATA_COORDINATOR, DOMAIN
 from .entity_id import build_entity_id
-from .model import RelaySwitchConf, detector_model_to_name, relay_status_is_on
+from .model import RelaySwitchConf, detector_model_to_name, output_state
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -30,7 +30,6 @@ async def async_setup_entry(
     coordinator: HikAxProDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id][
         DATA_COORDINATOR
     ]
-    await coordinator.async_request_refresh()
     device_registry = dr.async_get(hass)
     devices = []
     if coordinator.relays is not None:
@@ -65,7 +64,7 @@ async def async_setup_entry(
 
 
 class HikRelaySwitch(CoordinatorEntity, SwitchEntity):
-    """Representation of Hikvision external magnet detector."""
+    """Relay output with status supplied by the coordinator."""
 
     coordinator: HikAxProDataUpdateCoordinator
 
@@ -92,20 +91,20 @@ class HikRelaySwitch(CoordinatorEntity, SwitchEntity):
 
         self._attr_device_class = SwitchDeviceClass.SWITCH
 
-        status = self.coordinator.relays_status.get(switch.id)
-        self._available = status is not None
-        if status is not None:
-            self._attr_is_on = relay_status_is_on(status.status)
+        self._read_status()
+
+    def _read_status(self) -> None:
+        output = self.coordinator.relays_status.get(self.switch.id)
+        self._attr_is_on = output_state(output.status) if output is not None else None
+        self._available = self._attr_is_on is not None
+
+    @property
+    def available(self) -> bool:
+        return self.coordinator.last_update_success and self._available
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
-        status = self.coordinator.relays_status.get(self.switch.id)
-        self._available = status is not None
-        if status is not None:
-            self._attr_is_on = relay_status_is_on(status.status)
-        else:
-            self._attr_is_on = None
+        self._read_status()
         self.async_write_ha_state()
 
     async def async_turn_on(self):
@@ -169,22 +168,22 @@ class HikSirenSwitch(CoordinatorEntity, SwitchEntity):
             name=name,
             via_device=(DOMAIN, str(coordinator.mac)),
         )
-        status = (siren.status if siren else None) or "off"
-        self._attr_is_on = str(status).lower() == "on"
+        self._attr_is_on = output_state(siren.status) if siren else None
 
     @property
     def available(self) -> bool:
-        if self.coordinator.siren_control_supported.get(self.siren_id) is False:
-            return False
-        return self.siren_id in self.coordinator.sirens
+        return (
+            self.coordinator.last_update_success
+            and self.coordinator.siren_ctrl_supported is not False
+            and self.coordinator.siren_control_supported.get(self.siren_id) is not False
+            and self.siren_id in self.coordinator.sirens
+            and self._attr_is_on is not None
+        )
 
     @callback
     def _handle_coordinator_update(self) -> None:
         siren = self.coordinator.sirens.get(self.siren_id)
-        if siren is None:
-            self._attr_is_on = None
-        else:
-            self._attr_is_on = str(siren.status or "").lower() == "on"
+        self._attr_is_on = output_state(siren.status) if siren else None
         self.async_write_ha_state()
 
     async def async_turn_on(self, **kwargs):

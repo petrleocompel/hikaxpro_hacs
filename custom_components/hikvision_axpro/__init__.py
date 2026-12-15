@@ -67,6 +67,7 @@ from .model import (
     ZonesResponse,
     combined_alarm_state,
 )
+from .poll_comparison import compare_poll_sources
 from .registry_migration import is_obsolete_zone_sensor, migrate_unique_ids
 
 
@@ -419,6 +420,7 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         self.auto_bypass_on_arm = auto_bypass_on_arm
         # The client logger is shared across entries and can emit raw sessions.
         self.debug_summary = debug_summary
+        self.poll_comparison: dict[str, str] = {}
         self.sub_systems = {}
         self.devices = {}
         self.relays = {}
@@ -466,20 +468,20 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         self.load_host_control_capabilities()
         self._update_data()
 
+    def _read_json(self, path: str, description: str):
+        """Read a JSON endpoint without a dedicated method in hikaxpro 2.3.1."""
+        endpoint = self.axpro.build_url(f"http://{self.host}{path}", True)
+        response = self.axpro.make_request(endpoint, "GET", None, True)
+        if response.status_code != 200:
+            raise hikaxpro.errors.UnexpectedResponseCodeError(
+                response.status_code, f"{description} failed"
+            )
+        return response.json()
+
     def load_host_control_capabilities(self) -> None:
         """Load HostControlCap (siren / one-key alarm support flags)."""
         try:
-            endpoint = self.axpro.build_url(
-                f"http://{self.host}" + hikaxpro.consts.Endpoints.HostCapabilities,
-                True,
-            )
-            response = self.axpro.make_request(endpoint, "GET", None, True)
-            if response.status_code != 200:
-                _LOGGER.debug(
-                    "HostControlCap unavailable: HTTP %s", response.status_code
-                )
-                return
-            payload = response.json()
+            payload = self._read_json(hikaxpro.consts.Endpoints.HostCapabilities, "host capabilities")
             cap = payload.get("HostControlCap") if isinstance(payload, dict) else None
             if not isinstance(cap, dict):
                 return
@@ -505,72 +507,17 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
                 self.relays[item.output.id] = item.output
 
     def _load_relays(self) -> OutputConfList:
-        endpoint = self.axpro.build_url(
-            f"http://{self.host}" + hikaxpro.consts.Endpoints.OutputConfig, True
-        )
-        response = self.axpro.make_request(endpoint, "GET", None, True)
+        payload = self._read_json(hikaxpro.consts.Endpoints.OutputConfig, "output configuration")
+        return OutputConfList.from_dict(payload)
 
-        if response.status_code != 200:
-            raise hikaxpro.errors.UnexpectedResponseCodeError(
-                response.status_code, "output configuration failed"
-            )
-        return OutputConfList.from_dict(response.json())
-
-    def load_ext_devices_status(self):
-        """Load status of external devices."""
-        statuses = self._load_ext_devices_status()
-        if statuses is not None:
-            self.relays_status = {}
-            self.sirens = {}
-            self.keypads = {}
-            self.repeaters = {}
-            self.extensions = {}
-            self.remotes = _collect_remotes(statuses.ex_dev_status)
-            if statuses.ex_dev_status is not None:
-                if statuses.ex_dev_status.output_list is not None:
-                    for item in statuses.ex_dev_status.output_list:
-                        if item.output is not None and item.output.id is not None:
-                            self.relays_status[item.output.id] = item.output
-                if statuses.ex_dev_status.siren_list is not None:
-                    for item in statuses.ex_dev_status.siren_list:
-                        if item.siren is not None and item.siren.id is not None:
-                            self.sirens[item.siren.id] = item.siren
-                if statuses.ex_dev_status.keypad_list is not None:
-                    for item in statuses.ex_dev_status.keypad_list:
-                        if item.keypad is not None and item.keypad.id is not None:
-                            self.keypads[item.keypad.id] = item.keypad
-                if statuses.ex_dev_status.repeater_list is not None:
-                    for item in statuses.ex_dev_status.repeater_list:
-                        if item.repeater is not None and item.repeater.id is not None:
-                            self.repeaters[item.repeater.id] = item.repeater
-                if statuses.ex_dev_status.extension_list is not None:
-                    for item in statuses.ex_dev_status.extension_list:
-                        if (
-                            item.extension_module is not None
-                            and item.extension_module.id is not None
-                        ):
-                            self.extensions[item.extension_module.id] = (
-                                item.extension_module
-                            )
-
-    def _load_ext_devices_status(self) -> ExDevStatusResponse:
-        endpoint = self.axpro.build_url(
-            f"http://{self.host}" + "/ISAPI/SecurityCP/status/exDevStatus", True
-        )
-        response = self.axpro.make_request(endpoint, "GET", None, True)
-
-        if response.status_code != 200:
-            raise hikaxpro.errors.UnexpectedResponseCodeError(
-                response.status_code, "exDevStatus request failed"
-            )
+    def _read_peripherals(self) -> dict:
+        """Use the client's exDevStatus read and suppress any raw error body."""
         try:
-            payload = response.json()
+            return self.axpro.peripherals_status()
+        except hikaxpro.errors.UnexpectedResponseCodeError:
+            raise ValueError("exDevStatus request failed") from None
         except ValueError:
-            _LOGGER.warning("exDevStatus response was not valid JSON")
-            raise hikaxpro.errors.UnexpectedResponseCodeError(
-                response.status_code, "exDevStatus response was not valid JSON"
-            ) from None
-        return ExDevStatusResponse.from_dict(payload)
+            raise ValueError("exDevStatus response was not valid JSON") from None
 
     def load_devices(self):
         """Load devices from Zone Config."""
@@ -581,16 +528,8 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
                 self.devices[item.zone.id] = item.zone
 
     def _load_devices(self) -> ZonesConf:
-        endpoint = self.axpro.build_url(
-            f"http://{self.host}" + hikaxpro.consts.Endpoints.ZonesConfig, True
-        )
-        response = self.axpro.make_request(endpoint, "GET", None, True)
-
-        if response.status_code != 200:
-            raise hikaxpro.errors.UnexpectedResponseCodeError(
-                response.status_code, "zone configuration failed"
-            )
-        return ZonesConf.from_dict(response.json())
+        payload = self._read_json(hikaxpro.consts.Endpoints.ZonesConfig, "zone configuration")
+        return ZonesConf.from_dict(payload)
 
     def _update_relays_status(self) -> RelayStatusSearchResponse:
         endpoint = self.axpro.build_url(
@@ -625,7 +564,8 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         for zone in zone_status.zone_list:
             zones[zone.zone.id] = zone.zone
         # peripherals from exDevStatus
-        devices_status = self._load_ext_devices_status()
+        peripherals = self._read_peripherals()
+        devices_status = ExDevStatusResponse.from_dict(peripherals)
         relays_status: dict[int, OutputStatusFull] = {}
         sirens: dict[int, Siren] = {}
         keypads: dict[int, Keypad] = {}
@@ -681,9 +621,9 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
             len(extensions),
             len(remotes),
         )
-        self._update_host_diagnostics()
+        self._update_host_diagnostics(peripherals)
 
-    def _update_host_diagnostics(self) -> None:
+    def _update_host_diagnostics(self, peripherals: dict | None = None) -> None:
         """Best-effort poll of host / AC / hub battery status APIs."""
         try:
             payload = self.axpro.host_status()
@@ -693,35 +633,27 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         self.host_status, self.host_status_node = store_host_status(payload)
 
         try:
-            endpoint = self.axpro.build_url(
-                f"http://{self.host}/ISAPI/SecurityCP/status/acPowerStatus", True
+            self.ac_power_status = self._read_json(
+                "/ISAPI/SecurityCP/status/acPowerStatus", "AC power status"
             )
-            response = self.axpro.make_request(endpoint, "GET", None, True)
-            if response.status_code == 200:
-                self.ac_power_status = response.json()
-            else:
-                self.ac_power_status = None
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 - optional endpoint
             _LOGGER.debug("AC power status unavailable")
             self.ac_power_status = None
 
+        battery_payload = None
         try:
-            endpoint = self.axpro.build_url(
-                f"http://{self.host}" + hikaxpro.consts.Endpoints.BatteriesStatus,
-                True,
-            )
-            response = self.axpro.make_request(endpoint, "GET", None, True)
-            batteries: list[dict] = []
-            if response.status_code == 200:
-                payload = response.json()
-                for item in payload.get("BatteryList") or []:
-                    battery = item.get("Battery") if isinstance(item, dict) else None
-                    if isinstance(battery, dict):
-                        batteries.append(battery)
-            self.hub_batteries = batteries
-        except Exception:  # noqa: BLE001
+            battery_payload = self._read_json(hikaxpro.consts.Endpoints.BatteriesStatus, "hub batteries")
+            self.hub_batteries = [
+                item["Battery"] for item in battery_payload.get("BatteryList") or []
+                if isinstance(item, dict) and isinstance(item.get("Battery"), dict)
+            ]
+        except Exception:  # noqa: BLE001 - optional endpoint
             _LOGGER.debug("hub batteries unavailable")
             self.hub_batteries = []
+
+        self.poll_comparison = compare_poll_sources(
+            self.host_status, peripherals, battery_payload, self.ac_power_status
+        )
 
     async def _async_update_data(self) -> None:
         """Fetch data from Axpro."""

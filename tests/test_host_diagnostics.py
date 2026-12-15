@@ -629,6 +629,9 @@ class _AxPro:
         self.battery_payload: Any = {"BatteryList": []}
         self.battery_error: Exception | None = None
 
+    def peripherals_status(self):
+        return self.make_request(f"http://{self.host}/ISAPI/SecurityCP/status/exDevStatus", "GET", None, True).json()
+
     def subsystem_status(self) -> dict[str, Any]:
         self.calls.append("subsystem_status")
         return {"SubSysList": []}
