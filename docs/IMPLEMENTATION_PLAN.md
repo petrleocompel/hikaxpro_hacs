@@ -82,9 +82,10 @@ The listener is removed on entry unload. No extra request is needed.
 
 The low-battery sensor uses the two values from UI chunk 13. `normal` means
 off and `lowPower` means on. Missing or unknown charge makes the sensor
-unavailable. The exports only establish the field type. Confirm the values
-against the panel UI before relying on them for notifications. Both samples
-omit `chargeValue` and `status`. Button assignments describe configuration
+unavailable. The operator confirmed that the binary indicator displays
+Normal in Alpha 4. A naturally occurring low battery still needs verification.
+Both original samples omit `chargeValue` and `status`. No battery percentage
+can be inferred from this indicator. Button assignments describe configuration
 and cannot establish button presses.
 
 ## Zone diagnostics and wired channels in 3.5.0
@@ -113,10 +114,47 @@ read-only verification. Check freshness over naturally occurring changes
 before choosing which status reads to remove.
 
 Alpha 4 adds [refresh measurements](V4.md#what-changes-in-400-alpha4).
-During later verification, collect the existing diagnostic summary for
-each panel at the normal interval. Compare `logical_reads`, `duration_ms`
-and `read_ms` with `poll_comparison`. Do not trigger extra refreshes to
-obtain samples. A late response is discarded after timeout.
+Compare `logical_reads`, `duration_ms` and `read_ms` with `poll_comparison`
+for each panel at the normal interval. A late response is discarded after timeout.
+
+### Alpha 4 field observations
+
+The two operator-supplied diagnostic exports from HA 2026.2.3 each cover
+one successful refresh. Both report schema 2 and six logical reads. Timings
+are in milliseconds. The total includes parsing and individual timings
+are rounded down. These samples cannot establish average latency.
+
+| Read | DS-PWA96-M-WE | DS-PWA96-M2H-WE |
+| --- | ---: | ---: |
+| Areas | 19 | 22 |
+| Zones | 13 | 15 |
+| Peripherals | 19 | 20 |
+| Host | 24 | 58 |
+| AC power | 15 | 10 |
+| Hub batteries | 8 | 9 |
+| Complete refresh | 103 | 141 |
+
+Both comparisons returned `match` for peripherals and hub batteries and
+`unavailable` for AC. An unavailable comparison means at least one source
+could not be interpreted independently. The HA power entity may still
+have a valid reading through its usual fallback. The exports do not identify
+the missing source or the reason.
+
+Keep six reads in v4. For a future optimization, first distinguish missing
+and unrecognized AC data for each source using fixed labels. Count comparison
+outcomes across normal refreshes in memory, including changes in the readings,
+without retaining raw responses in diagnostics. Check agreement across
+naturally changing values on both models before considering a four-read path
+that reuses the host peripheral and battery lists. Retain the direct AC read
+and per-section fallback. Do not trigger extra requests to obtain samples.
+
+The operator explained the panel fault reports. Keep the aggregate count
+faithful to the panel. The count alone cannot identify individual causes.
+On M2H, the operator confirmed ordinary activity during observed
+`online` and `trigger` transitions on zones without a motion entity.
+For a future binary sensor, verify the local channel mapping and label it
+as generic activity unless the detector type is known. A polled snapshot
+can miss short transitions.
 
 | Candidate | Evidence and decision |
 | --- | --- |
@@ -125,10 +163,9 @@ obtain samples. A late response is discarded after timeout.
 | Subsystems | Both host copies omit `SubSys.delayTime`. Keep the direct read. |
 | Zones | A's host copy omits `InputList[].pulseNum` and `timeout` on the glass-break device. Keep the direct read. |
 
-The candidate steady state is **three reads** for host, subsystems and zones
-when all required host sections are present and validated. Compare paired, sanitized samples
-before enabling reuse. Distinguish an empty list from a missing or malformed
-section. Fall back only for the affected section. Test incomplete host data,
+Consider **three reads** for host, subsystems and zones only after independent
+AC validation and confirmation of freshness for every reused section.
+Distinguish an empty list from a missing or malformed section. Fall back only for the affected section. Test incomplete host data,
 host failure, supported empty lists and recovery on the next refresh.
 Measure response sizes and refresh time on both models at the existing scan
 interval. Keep the original path available for firmware with partial responses.
