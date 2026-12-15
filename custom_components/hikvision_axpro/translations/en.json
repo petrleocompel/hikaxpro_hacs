@@ -21,6 +21,7 @@
                     "code_format": "Code format (TEXT or NUMBER)",
                     "use_code_arming": "Use code for arming",
                     "allow_subsystems": "Include areas as separate zones for arm/disarm",
+                    "live_events": "Listen for live events instead of manual tests",
                     "auto_bypass_on_arm": "Auto-bypass open zones before arming",
                     "code": "Code",
                     "scan_interval": "Pull interval from system",
@@ -41,6 +42,7 @@
                     "code_format": "Code format (TEXT or NUMBER)",
                     "use_code_arming": "Use code for arming",
                     "allow_subsystems": "Include areas as separate zones for arm/disarm",
+                    "live_events": "Listen for live events instead of manual tests",
                     "auto_bypass_on_arm": "Auto-bypass open zones before arming",
                     "code": "Code",
                     "scan_interval": "Pull interval from system",
@@ -60,6 +62,19 @@
         }
     },
     "entity": {
+        "event": {
+            "panel_event": {
+                "name": "Panel events",
+                "state_attributes": {
+                    "event_type": {
+                        "state": {
+                            "zone_alarm_tamper": "Zone alarm or tamper",
+                            "arm_and_disarm": "Arming or disarming"
+                        }
+                    }
+                }
+            }
+        },
         "button": {
             "stream_probe_extended": {
                 "name": "Listen for events for 15 minutes"
@@ -72,6 +87,17 @@
             }
         },
         "sensor": {
+            "live_stream": {
+                "name": "Event stream connection",
+                "state": {
+                    "connecting": "Connecting",
+                    "listening": "Listening",
+                    "retrying": "Waiting to reconnect",
+                    "auth_required": "Session rejected",
+                    "unsupported": "Unsupported response",
+                    "stopped": "Stopped"
+                }
+            },
             "stream_probe": {
                 "name": "Event stream test",
                 "state": {

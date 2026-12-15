@@ -21,6 +21,7 @@
                     "code_format": "Formato de código (TEXT o NUMBER)",
                     "use_code_arming": "Usar código para armar",
                     "allow_subsystems": "Incluir áreas como zonas separadas para armar/desarmar",
+                    "live_events": "Escuchar eventos en directo en lugar de realizar pruebas manuales",
                     "auto_bypass_on_arm": "Anular automáticamente las zonas abiertas antes de armar",
                     "code": "Código",
                     "scan_interval": "Intervalo de escaneo del sistema",
@@ -41,6 +42,7 @@
                     "code_format": "Formato de código (TEXT o NUMBER)",
                     "use_code_arming": "Usar código para armar",
                     "allow_subsystems": "Incluir áreas como zonas separadas para armar/desarmar",
+                    "live_events": "Escuchar eventos en directo en lugar de realizar pruebas manuales",
                     "auto_bypass_on_arm": "Anular automáticamente las zonas abiertas antes de armar",
                     "code": "Código",
                     "scan_interval": "Intervalo de escaneo del sistema",
@@ -60,6 +62,19 @@
         }
     },
     "entity": {
+        "event": {
+            "panel_event": {
+                "name": "Eventos de la central",
+                "state_attributes": {
+                    "event_type": {
+                        "state": {
+                            "zone_alarm_tamper": "Alarma de zona o sabotaje",
+                            "arm_and_disarm": "Armado o desarmado"
+                        }
+                    }
+                }
+            }
+        },
         "button": {
             "stream_probe_extended": {
                 "name": "Escuchar eventos durante 15 minutos"
@@ -72,6 +87,17 @@
             }
         },
         "sensor": {
+            "live_stream": {
+                "name": "Conexión al flujo de eventos",
+                "state": {
+                    "connecting": "Conectando",
+                    "listening": "Escuchando",
+                    "retrying": "Esperando para reconectar",
+                    "auth_required": "Sesión rechazada",
+                    "unsupported": "Respuesta no compatible",
+                    "stopped": "Detenido"
+                }
+            },
             "stream_probe": {
                 "name": "Prueba de recepción de eventos",
                 "state": {

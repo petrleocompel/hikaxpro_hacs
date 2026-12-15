@@ -7,7 +7,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .const import DATA_COORDINATOR, DATA_STREAM, DOMAIN
+from .const import DATA_COORDINATOR, DATA_LIVE, DATA_STREAM, DOMAIN
 
 
 async def async_get_config_entry_diagnostics(
@@ -22,6 +22,8 @@ async def async_get_config_entry_diagnostics(
     }
     if coordinator is None:
         return report
+    if live := data.get(DATA_LIVE):
+        report["live_stream"] = live.snapshot()
     observation = data.get(DATA_STREAM)
     if observation is not None and observation.status != "idle":
         report["event_stream"] = observation.report()

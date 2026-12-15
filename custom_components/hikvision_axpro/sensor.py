@@ -23,11 +23,12 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import HikAxProDataUpdateCoordinator
-from .const import DATA_COORDINATOR, DATA_STREAM, DOMAIN
+from .const import DATA_COORDINATOR, DATA_LIVE, DATA_STREAM, DOMAIN
 from .diagnostic_values import finite_number, nonempty_text, percentage
 from .entity_discovery import track_diagnostics, track_zone_entities
 from .entity_id import build_entity_id
 from .hik_device import HikDevice
+from .live_stream import LiveStream
 from .model import DetectorType, Status, Zone
 from .host_entities import HikPanelEntity, HikRefreshDuration, HikRefreshFailures, build_host_sensors
 from .peripheral_entities import (
@@ -74,6 +75,8 @@ async def async_setup_entry(
     )
     if observation := hass.data[DOMAIN][entry.entry_id].get(DATA_STREAM):
         devices.append(HikStreamProbeStatus(coordinator, entry.entry_id, observation))
+    if live := hass.data[DOMAIN][entry.entry_id].get(DATA_LIVE):
+        devices.append(HikLiveStreamStatus(coordinator, entry.entry_id, live))
     devices.append(HikRefreshDuration(coordinator, entry.entry_id))
     devices.append(HikRefreshFailures(coordinator, entry.entry_id))
     devices.extend(
@@ -274,3 +277,40 @@ class HikStreamProbeStatus(HikPanelEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, int]:
         return self._observation.counts()
+
+
+class HikLiveStreamStatus(HikPanelEntity, SensorEntity):
+    """Report the listener independently of the most recent polling result."""
+
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "live_stream"
+    _attr_icon = "mdi:access-point-network"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = list(LiveStream.statuses)
+
+    def __init__(
+        self, coordinator: HikAxProDataUpdateCoordinator, entry_id: str, live: LiveStream
+    ) -> None:
+        super().__init__(coordinator, entry_id)
+        self._live = live
+        self._attr_unique_id = f"{entry_id}-live-stream-status"
+        self.entity_id = build_entity_id(SENSOR_DOMAIN, coordinator.device_name, "live_stream_status")
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self._live.listen(self.async_write_ha_state))
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def native_value(self) -> str:
+        return self._live.status
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        attrs = self._live.snapshot()
+        attrs.pop("status", None)
+        return attrs

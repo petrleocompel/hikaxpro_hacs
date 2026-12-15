@@ -41,13 +41,17 @@ from .const import (
     AUTO_BYPASS_ON_ARM,
     CONFIG_ENTRY_VERSION,
     DATA_COORDINATOR,
+    DATA_LIVE,
+    DATA_LIVE_TASK,
     DATA_STREAM,
     DOMAIN,
     ENABLE_DEBUG_OUTPUT,
+    ENABLE_LIVE_EVENTS,
     USE_CODE_ARMING,
 )
 from .entity_id import migrate_invalid_entity_ids
 from .host_diagnostics import classify_ac_sources, store_host_status
+from .live_stream import LiveStream
 from .model import (
     Arming,
     ExDevStatus,
@@ -95,6 +99,7 @@ PLATFORMS: list[Platform] = [
     Platform.ALARM_CONTROL_PANEL,
     Platform.BINARY_SENSOR,
     Platform.BUTTON,
+    Platform.EVENT,
     Platform.SENSOR,
     Platform.SWITCH,
 ]
@@ -352,15 +357,29 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     migrate_invalid_entity_ids(hass, entry)
 
     hass.data.setdefault(DOMAIN, {})
-    observation = StreamObservation(hass, entry, coordinator)
-    hass.data[DOMAIN][entry.entry_id] = {
-        DATA_COORDINATOR: coordinator, DATA_STREAM: observation,
-    }
+    # Mutually exclusive modes. A manual test cannot take a second socket
+    # or inject sample events into a live automation on the same entry.
+    data: dict[str, object] = {DATA_COORDINATOR: coordinator}
+    live = None
+    observation = None
+    if entry.data.get(ENABLE_LIVE_EVENTS) is True:
+        live = LiveStream(coordinator)
+        data[DATA_LIVE] = live
+    else:
+        observation = StreamObservation(hass, entry, coordinator)
+        data[DATA_STREAM] = observation
+    hass.data[DOMAIN][entry.entry_id] = data
     try:
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+        # Start only after the EventEntity and diagnostic sensor can receive updates.
+        if live is not None:
+            data[DATA_LIVE_TASK] = entry.async_create_background_task(
+                hass, live.run(), "AX Pro live events", eager_start=False
+            )
     except (Exception, asyncio.CancelledError):
         hass.data[DOMAIN].pop(entry.entry_id, None)
-        await observation.close()
+        if observation is not None:
+            await observation.close()
         raise
 
     return True
@@ -370,6 +389,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
     if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         data = hass.data[DOMAIN].pop(entry.entry_id)
+        if task := data.get(DATA_LIVE_TASK):
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
         if observation := data.get(DATA_STREAM):
             await observation.close()
 

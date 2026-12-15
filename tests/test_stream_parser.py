@@ -1355,3 +1355,257 @@ def test_on_message_privacy_withholds_canaries_and_clears_buffers() -> None:
     assert len(parser._buf) == 0
     assert len(parser._part_body) == 0
     assert parser._part_media == ""
+
+
+def test_on_live_contract_digests_and_single_pass(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    counts = _fresh_counts()
+    # on_live must be keyword-only.
+    with pytest.raises(TypeError):
+        MultipartStreamParser("b", counts, None, None)  # type: ignore[misc]
+
+    blake_calls = 0
+    orig_blake2s = stream_parser.hashlib.blake2s
+
+    def counting_blake2s(*args, **kwargs):
+        nonlocal blake_calls
+        blake_calls += 1
+        return orig_blake2s(*args, **kwargs)
+
+    json_calls = 0
+    orig_json_loads = stream_parser.json.loads
+
+    def counting_json_loads(*args, **kwargs):
+        nonlocal json_calls
+        json_calls += 1
+        return orig_json_loads(*args, **kwargs)
+
+    xml_calls = 0
+    orig_xml_parser = stream_parser.ET.XMLParser
+
+    def counting_xml_parser(*args, **kwargs):
+        nonlocal xml_calls
+        xml_calls += 1
+        return orig_xml_parser(*args, **kwargs)
+
+    monkeypatch.setattr(stream_parser.hashlib, "blake2s", counting_blake2s)
+    monkeypatch.setattr(stream_parser.json, "loads", counting_json_loads)
+    monkeypatch.setattr(stream_parser.ET, "XMLParser", counting_xml_parser)
+
+    tamper_json = json.dumps(
+        {
+            "eventType": "cidEvent",
+            "eventState": "active",
+            "CIDEvent": {"type": "zoneAlarmTamper", "code": 1103, "zone": 1},
+        }
+    ).encode()
+    tamper_json_diff = json.dumps(
+        {
+            "eventType": "cidEvent",
+            "eventState": "active",
+            "CIDEvent": {"type": "zoneAlarmTamper", "code": 1103, "zone": 2},
+        }
+    ).encode()
+    arm_xml = (
+        b"<EventNotificationAlert>"
+        b"<eventType>cidEvent</eventType><eventState>active</eventState>"
+        b"<cidEvent><type>armAndDisarm</type></cidEvent>"
+        b"</EventNotificationAlert>"
+    )
+    hb_json = b'{"eventType":"videoloss","eventState":"inactive"}'
+
+    # Default on_live=None never hashes anything.
+    p_default = MultipartStreamParser("b", _fresh_counts())
+    p_default.feed(_stream([_part(tamper_json, boundary="b")], boundary="b"))
+    p_default.finish()
+    assert blake_calls == 0
+
+    json_calls = 0
+    xml_calls = 0
+    trace: list[tuple[str, str, int, int, bool, int]] = []
+    live_events: list[tuple[str, bytes]] = []
+    parser: MultipartStreamParser
+
+    def on_message(key: str, _flags: frozenset[str]) -> None:
+        trace.append(("msg", key, counts[key], parser.completed_parts, parser.part_limit_reached, len(parser._part_body)))
+
+    def on_live(key: str, digest: bytes) -> None:
+        assert type(digest) is bytes and len(digest) == 16
+        live_events.append((key, digest))
+        trace.append(("live", key, counts[key], parser.completed_parts, parser.part_limit_reached, len(parser._part_body)))
+
+    parser = MultipartStreamParser(
+        "b",
+        counts,
+        max_parts=5,
+        on_message=on_message,
+        on_live=on_live,
+    )
+    raw = _stream(
+        [
+            _part(hb_json, boundary="b"),
+            _part(tamper_json, boundary="b", content_length=len(tamper_json)),
+            _part(tamper_json, boundary="b"),  # byte-identical body, boundary-framed
+            _part(tamper_json_diff, boundary="b"),
+            _part(arm_xml, boundary="b", content_type="application/xml"),
+            _part(tamper_json, boundary="b"),  # past max_parts=5
+        ],
+        boundary="b",
+    )
+    for i in range(0, len(raw), 7):
+        parser.feed(raw[i : i + 7])
+    parser.finish()
+
+    assert parser.part_limit_reached is True
+    assert parser.completed_parts == 5
+    # Single pass: 4 JSON + 1 XML; BLAKE2s only on the 4 eligible records (never heartbeat or post-limit).
+    assert json_calls == 4
+    assert xml_calls == 1
+    assert blake_calls == 4
+    assert [k for k, _ in live_events] == [
+        "cid_zone_alarm_tamper",
+        "cid_zone_alarm_tamper",
+        "cid_zone_alarm_tamper",
+        "cid_arm_and_disarm",
+    ]
+    # Byte-identical bodies in same parser match; differing body differs.
+    assert live_events[0][1] == live_events[1][1]
+    assert live_events[0][1] != live_events[2][1]
+    assert live_events[0][1] != live_events[3][1]
+    # Callback order & cleared buffers preserved.
+    assert trace == [
+        ("msg", "heartbeat_videoloss_inactive", 1, 1, False, 0),
+        ("msg", "cid_zone_alarm_tamper", 1, 2, False, 0),
+        ("live", "cid_zone_alarm_tamper", 1, 2, False, 0),
+        ("msg", "cid_zone_alarm_tamper", 2, 3, False, 0),
+        ("live", "cid_zone_alarm_tamper", 2, 3, False, 0),
+        ("msg", "cid_zone_alarm_tamper", 3, 4, False, 0),
+        ("live", "cid_zone_alarm_tamper", 3, 4, False, 0),
+        ("msg", "cid_arm_and_disarm", 1, 5, True, 0),
+        ("live", "cid_arm_and_disarm", 1, 5, True, 0),
+    ]
+
+    # Separate parser instance uses a distinct per-parser random key.
+    other_live: list[tuple[str, bytes]] = []
+    parser2 = MultipartStreamParser("b", _fresh_counts(), on_live=lambda k, d: other_live.append((k, d)))
+    parser2.feed(_stream([_part(tamper_json, boundary="b")], boundary="b"))
+    parser2.finish()
+    assert len(other_live) == 1
+    assert other_live[0][0] == "cid_zone_alarm_tamper"
+    assert other_live[0][1] != live_events[0][1]
+
+
+def test_on_live_excludes_ineligible_records_and_withholds_canaries() -> None:
+    ineligible_parts = [
+        _part(b'{"eventType":"videoloss","eventState":"inactive"}', boundary="b"),
+        _part(b'{"eventType":"heartBeat","eventState":"active"}', boundary="b"),
+        _part(
+            json.dumps(
+                {
+                    "eventType": "cidEvent",
+                    "eventState": "inactive",
+                    "CIDEvent": {"type": "zoneAlarmTamper", "code": 1103},
+                }
+            ).encode(),
+            boundary="b",
+        ),
+        _part(
+            (
+                b"<EventNotificationAlert>"
+                b"<eventType>cidEvent</eventType><eventState>inactive</eventState>"
+                b"<CIDEvent><type>armAndDisarm</type></CIDEvent>"
+                b"</EventNotificationAlert>"
+            ),
+            boundary="b",
+            content_type="application/xml",
+        ),
+        _part(
+            json.dumps(
+                {
+                    "eventType": "cidEvent",
+                    "eventState": "active",
+                    "CIDEvent": {"type": "unknownCidType"},
+                }
+            ).encode(),
+            boundary="b",
+        ),
+        _part(
+            json.dumps(
+                {
+                    "eventType": "cidEvent",
+                    "eventState": "active",
+                    "CIDEvent": {"type": "zoneAlarmTamper"},
+                    "cidEvent": {"type": "armAndDisarm"},
+                }
+            ).encode(),
+            boundary="b",
+        ),
+        _part(
+            json.dumps({"eventType": "cidEvent", "eventState": "active", "CIDEvent": "bad"}).encode(),
+            boundary="b",
+        ),
+        _part(
+            (
+                b"<EventNotificationAlert>"
+                b"<eventType>cidEvent</eventType><eventState>active</eventState>"
+                b"<CIDEvent><type>zoneAlarmTamper</type><type>armAndDisarm</type></CIDEvent>"
+                b"</EventNotificationAlert>"
+            ),
+            boundary="b",
+            content_type="application/xml",
+        ),
+        _part(
+            json.dumps(
+                {"eventType": "cidEvent", "CIDEvent": {"type": "zoneAlarmTamper"}}
+            ).encode(),
+            boundary="b",
+        ),
+        _part(b'{"eventType":"PIR","eventState":"active"}', boundary="b"),
+        _part(b'{"eventType":"cidEvent","eventType":"cidEvent","eventState":"active"}', boundary="b"),
+        _part(b"{bad json", boundary="b"),
+        _part(
+            b'<!DOCTYPE x><EventNotificationAlert><eventType>cidEvent</eventType>'
+            b'<eventState>active</eventState><CIDEvent><type>zoneAlarmTamper</type></CIDEvent></EventNotificationAlert>',
+            boundary="b",
+            content_type="application/xml",
+        ),
+        _part(b"\xff\xd8\xff\xe0jpeg", boundary="b", content_type="image/jpeg"),
+    ]
+    # Also append an incomplete active tamper frame at EOF (no closing boundary).
+    incomplete_tail = (
+        b"--b\r\nContent-Type: application/json\r\n\r\n"
+        b'{"eventType":"cidEvent","eventState":"active","CIDEvent":{"type":"zoneAlarmTamper"}}'
+    )
+    live: list[tuple[str, bytes]] = []
+    counts = _fresh_counts()
+    parser = MultipartStreamParser("b", counts, on_live=lambda k, d: live.append((k, d)))
+    parser.feed(b"".join(ineligible_parts) + incomplete_tail)
+    parser.finish()
+    assert live == []
+    assert counts["cid_zone_alarm_tamper"] == 0
+    assert counts["cid_arm_and_disarm"] == 0
+
+    # Privacy: active eligible record with sensitive fields exposes only key + 16-byte opaque digest.
+    canaries = ("CANARY_IP_192", "CANARY_MAC_AA", "CANARY_ZONE_FRONT", "CANARY_USER_BOB")
+    canary_body = json.dumps(
+        {
+            "ipAddress": "CANARY_IP_192",
+            "macAddress": "CANARY_MAC_AA",
+            "userName": "CANARY_USER_BOB",
+            "eventType": "cidEvent",
+            "eventState": "active",
+            "CIDEvent": {"type": "zoneAlarmTamper", "zone": "CANARY_ZONE_FRONT", "code": 1103},
+        }
+    ).encode()
+    live_canary: list[tuple[str, bytes]] = []
+    p_priv = MultipartStreamParser("b", _fresh_counts(), on_live=lambda k, d: live_canary.append((k, d)))
+    p_priv.feed(_stream([_part(canary_body, boundary="b")], boundary="b"))
+    p_priv.finish()
+    assert len(live_canary) == 1
+    assert live_canary[0][0] == "cid_zone_alarm_tamper"
+    assert type(live_canary[0][1]) is bytes and len(live_canary[0][1]) == 16
+    for canary in canaries:
+        assert canary.encode() not in live_canary[0][1]
+        assert canary not in repr(live_canary)
+    assert len(p_priv._buf) == 0 and len(p_priv._part_body) == 0 and p_priv._part_media == ""

@@ -29,6 +29,7 @@ from .const import (
     CONFIG_ENTRY_VERSION,
     DOMAIN,
     ENABLE_DEBUG_OUTPUT,
+    ENABLE_LIVE_EVENTS,
     USE_CODE_ARMING,
 )
 
@@ -47,6 +48,7 @@ STEP_USER_DATA_SCHEMA = vol.Schema(
             CONF_SCAN_INTERVAL, default=int(SCAN_INTERVAL.total_seconds())
         ): vol.All(int, vol.Range(min=1)),
         vol.Optional(ALLOW_SUBSYSTEMS, default=False): bool,
+        vol.Optional(ENABLE_LIVE_EVENTS, default=False): bool,
         vol.Optional(AUTO_BYPASS_ON_ARM, default=False): bool,
     }
 )

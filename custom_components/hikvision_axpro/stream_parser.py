@@ -8,9 +8,11 @@ from __future__ import annotations
 
 from collections.abc import Callable, MutableMapping
 from email.message import Message
+import hashlib
 import json
 import math
 import re
+import secrets
 from typing import Final
 import xml.etree.ElementTree as ET
 
@@ -94,6 +96,11 @@ _CID_OBSERVED_XML_FIELDS: Final[frozenset[str]] = frozenset(
 _EMPTY_FLAGS: Final[frozenset[str]] = frozenset()
 _AMBIGUOUS_FLAGS: Final[frozenset[str]] = frozenset({"ambiguous"})
 _PIR_FLAGS: Final[frozenset[str]] = frozenset({"pir"})
+_LIVE_EVENT_KEYS: Final[frozenset[str]] = frozenset(
+    {"cid_zone_alarm_tamper", "cid_arm_and_disarm"}
+)
+_LIVE_DIGEST_BYTES: Final[int] = 16
+_LIVE_KEY_BYTES: Final[int] = hashlib.blake2s.MAX_KEY_SIZE
 
 _STATE_SEEK_BOUNDARY: Final[int] = 0
 _STATE_HEADERS: Final[int] = 1
@@ -635,6 +642,8 @@ class MultipartStreamParser:
         "_counts",
         "_max_parts",
         "_on_message",
+        "_on_live",
+        "_live_key",
         "_state",
         "_buf",
         "_allow_start",
@@ -655,6 +664,7 @@ class MultipartStreamParser:
         *,
         max_parts: int = MAX_PARTS,
         on_message: Callable[[str, frozenset[str]], None] | None = None,
+        on_live: Callable[[str, bytes], None] | None = None,
     ) -> None:
         token = boundary.encode("ascii")
         self._delimiter = b"--" + token
@@ -664,6 +674,8 @@ class MultipartStreamParser:
         self._counts = counts
         self._max_parts = max_parts
         self._on_message = on_message
+        self._on_live = on_live
+        self._live_key = secrets.token_bytes(_LIVE_KEY_BYTES) if on_live is not None else None
         self._state = _STATE_SEEK_BOUNDARY
         self._buf = bytearray()
         self._header_scan = self._line_start = 0
@@ -705,12 +717,23 @@ class MultipartStreamParser:
         Returns True when the part limit has been reached.
         """
         observed: tuple[str, frozenset[str]] | None = None
+        live_digest: bytes | None = None
         try:
             if classify:
                 observed = _observe_part(self._part_media, bytes(self._part_body))
                 if observed is not None:
                     key = observed[0]
                     self._counts[key] = self._counts.get(key, 0) + 1
+                    if (
+                        self._on_live is not None
+                        and self._live_key is not None
+                        and key in _LIVE_EVENT_KEYS
+                    ):
+                        live_digest = hashlib.blake2s(
+                            self._part_body,
+                            key=self._live_key,
+                            digest_size=_LIVE_DIGEST_BYTES,
+                        ).digest()
         finally:
             self._part_body.clear()
             self._part_media = ""
@@ -720,8 +743,11 @@ class MultipartStreamParser:
             self._part_limit_reached = True
             self._buf.clear()
 
-        if observed is not None and self._on_message is not None:
-            self._on_message(observed[0], observed[1])
+        if observed is not None:
+            if self._on_message is not None:
+                self._on_message(observed[0], observed[1])
+            if live_digest is not None and self._on_live is not None:
+                self._on_live(observed[0], live_digest)
 
         return self._part_limit_reached
 

@@ -238,6 +238,8 @@ async def observe_stream(
     *,
     extended: bool = False,
     on_message: Callable[[str, frozenset[str]], None] | None = None,
+    on_live: Callable[[str, bytes], None] | None = None,
+    on_open: Callable[[], None] | None = None,
 ) -> str:
     """Perform one bounded, isolated alertStream observation and update counts."""
     validated = _validate_client_request(client, counts)
@@ -327,7 +329,10 @@ async def observe_stream(
                         counts,
                         max_parts=max_parts,
                         on_message=on_message,
+                        on_live=on_live,
                     )
+                    if on_open is not None:
+                        on_open()
                     bytes_read = 0
 
                     while True:

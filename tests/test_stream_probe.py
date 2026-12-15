@@ -774,3 +774,179 @@ def test_extended_observation_is_explicit_and_never_reconnects():
         status = asyncio.run(observe_stream(_StrictClient(), counts, extended=True))
     assert status == "part_limit" and counts["cid_inactive"] == 1024
     assert len(factory.get_calls) == 1 and response.closed
+
+
+def test_observe_stream_on_open_and_on_live_wiring_order_and_digests(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # on_live and on_open must be keyword-only.
+    with pytest.raises(TypeError):
+        observe_stream(_StrictClient(), _fresh_counts(), False)  # type: ignore[misc]
+
+    hb = json.dumps({"eventType": "videoloss", "eventState": "inactive"}).encode()
+    tamper = json.dumps(
+        {
+            "ipAddress": "canaryhostlive8k.invalid",
+            "eventType": "cidEvent",
+            "eventState": "active",
+            "CIDEvent": {"type": "zoneAlarmTamper", "code": 1103, "zone": "canaryzonelive8k"},
+        }
+    ).encode()
+    arm = (
+        b"<EventNotificationAlert>"
+        b"<eventType>cidEvent</eventType><eventState>active</eventState>"
+        b"<cidEvent><type>armAndDisarm</type></cidEvent>"
+        b"</EventNotificationAlert>"
+    )
+    inactive = json.dumps(
+        {
+            "eventType": "cidEvent",
+            "eventState": "inactive",
+            "CIDEvent": {"type": "zoneAlarmTamper"},
+        }
+    ).encode()
+
+    events: list[str] = []
+    live: list[tuple[str, bytes]] = []
+    messages: list[str] = []
+
+    def first_chunk() -> bytes:
+        events.append("first_read")
+        return _multipart_msg(hb) + _multipart_msg(tamper) + _multipart_msg(tamper)
+
+    def second_chunk() -> bytes:
+        return (
+            _multipart_msg(inactive)
+            + _multipart_msg(arm, ctype="application/xml")
+            + b"--MIME_boundary--\r\n"
+        )
+
+    resp = _FakeResponse(chunks=[first_chunk, second_chunk])
+    factory = _FakeSessionFactory(_FakeRequestCM(resp))
+    counts = _fresh_counts()
+
+    async def _run() -> str:
+        # Clear event-loop startup debug log ("Using selector: ...") before observing.
+        caplog.clear()
+        with patch.object(aiohttp, "ClientSession", side_effect=factory):
+            return await observe_stream(
+                _StrictClient(),
+                counts,
+                extended=True,
+                on_message=lambda key, _flags: messages.append(key),
+                on_live=lambda key, digest: (events.append(f"live:{key}"), live.append((key, digest))),
+                on_open=lambda: events.append("open"),
+            )
+
+    with caplog.at_level(logging.DEBUG):
+        outcome = asyncio.run(_run())
+
+    assert outcome == "complete"
+    assert len(factory.get_calls) == 1 and resp.closed
+    assert events == [
+        "open",
+        "first_read",
+        "live:cid_zone_alarm_tamper",
+        "live:cid_zone_alarm_tamper",
+        "live:cid_arm_and_disarm",
+    ]
+    assert messages == [
+        "heartbeat_videoloss_inactive",
+        "cid_zone_alarm_tamper",
+        "cid_zone_alarm_tamper",
+        "cid_inactive",
+        "cid_arm_and_disarm",
+    ]
+    assert counts["cid_zone_alarm_tamper"] == 2
+    assert counts["cid_arm_and_disarm"] == 1
+    assert counts["cid_inactive"] == 1
+    assert counts["heartbeat_videoloss_inactive"] == 1
+    assert all(type(d) is bytes and len(d) == 16 for _, d in live)
+    assert live[0][1] == live[1][1]
+    assert live[0][1] != live[2][1]
+    assert caplog.records == []
+    assert "canaryhostlive8k" not in repr(live)
+    assert "canaryzonelive8k" not in repr(live)
+
+    # A second connection produces a different per-parser keyed digest for the same body.
+    resp2 = _FakeResponse(chunks=[_multipart_msg(tamper) + b"--MIME_boundary--\r\n"])
+    factory2 = _FakeSessionFactory(_FakeRequestCM(resp2))
+    live2: list[tuple[str, bytes]] = []
+    with patch.object(aiohttp, "ClientSession", side_effect=factory2):
+        outcome2 = asyncio.run(
+            observe_stream(
+                _StrictClient(),
+                _fresh_counts(),
+                extended=True,
+                on_live=lambda key, digest: live2.append((key, digest)),
+            )
+        )
+    assert outcome2 == "complete"
+    assert len(live2) == 1 and live2[0][0] == "cid_zone_alarm_tamper"
+    assert live2[0][1] != live[0][1]
+
+
+def test_observe_stream_on_open_skipped_on_rejected_and_called_once_on_valid_200(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    opens = 0
+    lives: list[tuple[str, bytes]] = []
+
+    def mark_open() -> None:
+        nonlocal opens
+        opens += 1
+
+    def mark_live(key: str, digest: bytes) -> None:
+        lives.append((key, digest))
+
+    # Pre-request validation failures never invoke on_open.
+    assert asyncio.run(observe_stream(None, _fresh_counts(), on_open=mark_open, on_live=mark_live)) == "invalid"
+    assert asyncio.run(observe_stream(_StrictClient(cookie=""), _fresh_counts(), on_open=mark_open)) == "auth_required"
+
+    # Connect error, HTTP 401/403/302/500, and unsupported headers never invoke on_open.
+    rejected_cms = [
+        (_FakeRequestCM(aiohttp.ServerDisconnectedError("drop")), "connection_error"),
+        (_FakeRequestCM(_FakeResponse(status=401)), "auth_required"),
+        (_FakeRequestCM(_FakeResponse(status=403)), "auth_required"),
+        (_FakeRequestCM(_FakeResponse(status=302)), "http_error"),
+        (_FakeRequestCM(_FakeResponse(status=500)), "http_error"),
+        (_FakeRequestCM(_FakeResponse(status=200, headers=CIMultiDict({"Content-Type": "application/json"}))), "unsupported"),
+        (
+            _FakeRequestCM(
+                _FakeResponse(
+                    status=200,
+                    headers=CIMultiDict(
+                        {"Content-Type": "multipart/mixed; boundary=b", "Content-Encoding": "gzip"}
+                    ),
+                )
+            ),
+            "unsupported",
+        ),
+    ]
+    for cm, expected in rejected_cms:
+        factory = _FakeSessionFactory(cm)
+        with patch.object(aiohttp, "ClientSession", side_effect=factory):
+            assert asyncio.run(observe_stream(_StrictClient(), _fresh_counts(), on_open=mark_open, on_live=mark_live)) == expected
+
+    # Connect timeout never invokes on_open.
+    monkeypatch.setattr(stream_probe, "CONNECT_TIMEOUT_SECONDS", 0.02)
+    factory_to = _FakeSessionFactory(_FakeRequestCM(_FakeResponse(), delay=0.2))
+    with patch.object(aiohttp, "ClientSession", side_effect=factory_to):
+        assert asyncio.run(observe_stream(_StrictClient(), _fresh_counts(), on_open=mark_open)) == "timeout"
+
+    assert opens == 0
+    assert lives == []
+
+    # Valid HTTP 200 multipart invokes on_open exactly once even if first body read hits EOF or error.
+    for chunks, expected in (
+        ([], "invalid"),
+        ([aiohttp.ServerDisconnectedError("mid-stream")], "connection_error"),
+    ):
+        opens = 0
+        resp = _FakeResponse(status=200, chunks=chunks)
+        factory = _FakeSessionFactory(_FakeRequestCM(resp))
+        with patch.object(aiohttp, "ClientSession", side_effect=factory):
+            assert asyncio.run(observe_stream(_StrictClient(), _fresh_counts(), on_open=mark_open, on_live=mark_live)) == expected
+        assert opens == 1
+        assert lives == []
+        assert resp.closed

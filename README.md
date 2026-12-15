@@ -138,14 +138,26 @@ Alpha 6 skips the standalone AC request when the current host reading is
 valid. See [the v4 guide](docs/V4.md#what-changes-in-400-alpha6) for the
 five- and six-read paths, error categories and matched changes.
 
+### Optional live events
+
+In **Settings → Devices & services → Hikvision AX Pro**, configure the
+selected panel and enable **Listen for live events instead of manual tests**.
+This setting defaults to off. The **Panel events** entity reports active
+`zone_alarm_tamper` and `arm_and_disarm` messages. **Event stream connection**
+shows connection status and counters. Regular polling continues to supply
+the alarm state. Events can be missed while disconnected. Use this experimental
+feature on a trusted local network as it uses the panel's HTTP session.
+See [live events](docs/ALPHA_10.md) for limitations and recovery.
+
 ### Optional event stream test
 
+With live events off, the manual tests remain available.
 In the panel's Diagnostics section, choose **Start event stream test**
-(two minutes) or **Listen for events for 15 minutes**. Only one panel
-can listen at a time. **Stop event stream test** closes the local connection
+(two minutes) or **Listen for events for 15 minutes**. Only one manual
+test can run at a time. **Stop event stream test** closes the local connection
 and keeps the results. Watch **Event stream test** and download the entry
-diagnostics before reloading or starting another test. No stream opens
-automatically. See [the field test guide](docs/ALPHA_9.md).
+diagnostics before reloading or starting another test. Manual tests require an
+explicit start. See [the field test guide](docs/ALPHA_9.md).
 
 ## FAQ
 
@@ -164,13 +176,11 @@ Examples:
 - [Real time update and sensor excluding #157](https://github.com/petrleocompel/hikaxpro_hacs/issues/157)
 - [Hikvision IP Cam disconnected by AX Pro #124](https://github.com/petrleocompel/hikaxpro_hacs/issues/124)
 
-### Is there another way to do it? Receive events only?
-**No**. HikVision does not have that API. Maybe there could be, but I did not find it.
-Documentation of HikVision devices is now behind "partner portal".
-You have to be in partner program and login to get current documentation.  
-I am using old documentation and even there a some API is not documented. Or statuses and attributes.
+### Can live events replace polling?
 
-I still have some stuff to implement to improve the situation ([found event stream for arm/disarm/alarm #143](https://github.com/petrleocompel/hikaxpro_hacs/issues/143#issuecomment-2539032085)) but this is the current state.
+Keep polling enabled. The [HTTP event stream](docs/ALPHA_10.md) can deliver
+short events between refreshes. It does not provide a complete inventory,
+current alarm state or confirmed updates for all motion sensors.
 
 ### Why do not get in touch with HikVision to improve?
 **Maybe they would have a problem with this integration**. I really do not want to get **DMCA** request.

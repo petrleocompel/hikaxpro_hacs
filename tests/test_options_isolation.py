@@ -77,3 +77,18 @@ def test_interval_default_and_validation(schema):
     for invalid in (-1, 0):
         with pytest.raises(vol.Invalid):
             schema({**data, flow.CONF_SCAN_INTERVAL: invalid})
+
+
+def test_live_event_setting_is_saved_per_entry_and_can_be_turned_off():
+    left, right = _data("left"), _data("right")
+    for enabled in (True, False):
+        handler, entry = _handler(left)
+        updated = flow._options_schema(left)({flow.ENABLE_LIVE_EVENTS: enabled})
+        with patch.object(flow, "validate_input", return_value={"title": "Synthetic"}):
+            result = asyncio.run(handler.async_step_init(updated))
+        assert result["data"] == {}
+        handler.hass.config_entries.async_update_entry.assert_called_once_with(entry, data=updated)
+        handler.hass.config_entries.async_schedule_reload.assert_called_once_with(entry.entry_id)
+        left = updated
+        assert flow._options_schema(left)({})[flow.ENABLE_LIVE_EVENTS] is enabled
+        assert flow._options_schema(right)({})[flow.ENABLE_LIVE_EVENTS] is False

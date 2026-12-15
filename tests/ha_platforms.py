@@ -47,6 +47,7 @@ class _BinarySensorDeviceClass:
 
 
 class _SensorDeviceClass:
+    ENUM = "enum"
     HUMIDITY = "humidity"
     BATTERY = "battery"
     SIGNAL_STRENGTH = "signal_strength"
@@ -167,6 +168,7 @@ def _ha_stubs() -> dict[str, types.ModuleType]:
             ALARM_CONTROL_PANEL="alarm_control_panel",
             BINARY_SENSOR="binary_sensor",
             BUTTON="button",
+            EVENT="event",
             SENSOR="sensor",
             SWITCH="switch",
         ),

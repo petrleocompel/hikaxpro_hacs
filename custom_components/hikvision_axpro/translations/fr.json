@@ -21,6 +21,7 @@
                     "code_format": "Format du code (TEXT ou NUMBER)",
                     "use_code_arming": "Utiliser un code pour armer",
                     "allow_subsystems": "Inclure les secteurs comme zones distinctes pour armer/désarmer",
+                    "live_events": "Écouter les événements en continu à la place des tests manuels",
                     "auto_bypass_on_arm": "Exclure automatiquement les zones ouvertes avant d'armer",
                     "code": "Code",
                     "scan_interval": "Intervalle d'interrogation du système",
@@ -41,6 +42,7 @@
                     "code_format": "Format du code (TEXT ou NUMBER)",
                     "use_code_arming": "Utiliser un code pour armer",
                     "allow_subsystems": "Inclure les secteurs comme zones distinctes pour armer/désarmer",
+                    "live_events": "Écouter les événements en continu à la place des tests manuels",
                     "auto_bypass_on_arm": "Exclure automatiquement les zones ouvertes avant d'armer",
                     "code": "Code",
                     "scan_interval": "Intervalle d'interrogation du système",
@@ -60,6 +62,19 @@
         }
     },
     "entity": {
+        "event": {
+            "panel_event": {
+                "name": "Événements de la centrale",
+                "state_attributes": {
+                    "event_type": {
+                        "state": {
+                            "zone_alarm_tamper": "Alarme de zone ou sabotage",
+                            "arm_and_disarm": "Armement ou désarmement"
+                        }
+                    }
+                }
+            }
+        },
         "button": {
             "stream_probe_extended": {
                 "name": "Écouter les événements pendant 15 minutes"
@@ -72,6 +87,17 @@
             }
         },
         "sensor": {
+            "live_stream": {
+                "name": "Connexion au flux d’événements",
+                "state": {
+                    "connecting": "Connexion en cours",
+                    "listening": "Écoute en cours",
+                    "retrying": "En attente de reconnexion",
+                    "auth_required": "Session refusée",
+                    "unsupported": "Réponse non prise en charge",
+                    "stopped": "Arrêté"
+                }
+            },
             "stream_probe": {
                 "name": "Test de réception des événements",
                 "state": {

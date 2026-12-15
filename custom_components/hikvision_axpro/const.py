@@ -6,6 +6,9 @@ DOMAIN: Final[str] = "hikvision_axpro"
 CONFIG_ENTRY_VERSION: Final = 2
 
 DATA_COORDINATOR: Final[str] = "hikaxpro"
+DATA_LIVE: Final[str] = "live_stream"
+DATA_LIVE_TASK: Final[str] = "live_task"
+ENABLE_LIVE_EVENTS: Final[str] = "live_events"
 DATA_STREAM: Final[str] = "stream_observation"
 
 USE_CODE_ARMING: Final[str] = "use_code_arming"

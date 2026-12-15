@@ -21,6 +21,7 @@
                     "code_format": "Code-Format (TEXT oder NUMBER)",
                     "use_code_arming": "Code zum Aktivieren verwenden",
                     "allow_subsystems": "Bereiche als separate Zonen zum Aktivieren/Deaktivieren einbeziehen",
+                    "live_events": "Ereignisse dauerhaft empfangen statt manuell testen",
                     "auto_bypass_on_arm": "Offene Zonen vor dem Aktivieren automatisch überbrücken",
                     "code": "Code",
                     "scan_interval": "Scan-Intervall des Systems",
@@ -41,6 +42,7 @@
                     "code_format": "Code-Format (TEXT oder NUMBER)",
                     "use_code_arming": "Code zum Aktivieren verwenden",
                     "allow_subsystems": "Bereiche als separate Zonen zum Aktivieren/Deaktivieren einbeziehen",
+                    "live_events": "Ereignisse dauerhaft empfangen statt manuell testen",
                     "auto_bypass_on_arm": "Offene Zonen vor dem Aktivieren automatisch überbrücken",
                     "code": "Code",
                     "scan_interval": "Scan-Intervall des Systems",
@@ -60,6 +62,19 @@
         }
     },
     "entity": {
+        "event": {
+            "panel_event": {
+                "name": "Ereignisse der Zentrale",
+                "state_attributes": {
+                    "event_type": {
+                        "state": {
+                            "zone_alarm_tamper": "Zonenalarm oder Sabotage",
+                            "arm_and_disarm": "Scharf- oder Unscharfschaltung"
+                        }
+                    }
+                }
+            }
+        },
         "button": {
             "stream_probe_extended": {
                 "name": "Ereignisse 15 Minuten lang empfangen"
@@ -72,6 +87,17 @@
             }
         },
         "sensor": {
+            "live_stream": {
+                "name": "Verbindung zum Ereignisstream",
+                "state": {
+                    "connecting": "Verbindung wird hergestellt",
+                    "listening": "Empfang aktiv",
+                    "retrying": "Warten auf erneute Verbindung",
+                    "auth_required": "Sitzung abgelehnt",
+                    "unsupported": "Nicht unterstützte Antwort",
+                    "stopped": "Angehalten"
+                }
+            },
             "stream_probe": {
                 "name": "Ereignisstream-Test",
                 "state": {

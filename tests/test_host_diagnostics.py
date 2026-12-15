@@ -204,6 +204,7 @@ def _ha_stubs() -> dict[str, types.ModuleType]:
             ALARM_CONTROL_PANEL="alarm_control_panel",
             BINARY_SENSOR="binary_sensor",
             BUTTON="button",
+            EVENT="event",
             SENSOR="sensor",
             SWITCH="switch",
         ),

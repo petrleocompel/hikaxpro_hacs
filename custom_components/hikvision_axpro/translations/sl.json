@@ -21,6 +21,7 @@
                     "code_format": "Oblika kode (TEXT ali NUMBER)",
                     "use_code_arming": "Uporabi kodo za vklop",
                     "allow_subsystems": "Vključi območja kot ločene cone za vklop/izklop",
+                    "live_events": "Stalno spremljanje dogodkov namesto ročnih preizkusov",
                     "auto_bypass_on_arm": "Pred vklopom samodejno premosti odprte cone",
                     "code": "Koda",
                     "scan_interval": "Interval preverjanja sistema",
@@ -41,6 +42,7 @@
                     "code_format": "Oblika kode (TEXT ali NUMBER)",
                     "use_code_arming": "Uporabi kodo za vklop",
                     "allow_subsystems": "Vključi območja kot ločene cone za vklop/izklop",
+                    "live_events": "Stalno spremljanje dogodkov namesto ročnih preizkusov",
                     "auto_bypass_on_arm": "Pred vklopom samodejno premosti odprte cone",
                     "code": "Koda",
                     "scan_interval": "Interval preverjanja sistema",
@@ -60,6 +62,19 @@
         }
     },
     "entity": {
+        "event": {
+            "panel_event": {
+                "name": "Dogodki centrale",
+                "state_attributes": {
+                    "event_type": {
+                        "state": {
+                            "zone_alarm_tamper": "Alarm območja ali sabotaža",
+                            "arm_and_disarm": "Vklop ali izklop varovanja"
+                        }
+                    }
+                }
+            }
+        },
         "button": {
             "stream_probe_extended": {
                 "name": "Poslušaj dogodke 15 minut"
@@ -72,6 +87,17 @@
             }
         },
         "sensor": {
+            "live_stream": {
+                "name": "Povezava s tokom dogodkov",
+                "state": {
+                    "connecting": "Povezovanje",
+                    "listening": "Poslušanje",
+                    "retrying": "Čakanje na ponovno povezavo",
+                    "auth_required": "Seja zavrnjena",
+                    "unsupported": "Nepodprt odgovor",
+                    "stopped": "Ustavljeno"
+                }
+            },
             "stream_probe": {
                 "name": "Preizkus sprejema dogodkov",
                 "state": {

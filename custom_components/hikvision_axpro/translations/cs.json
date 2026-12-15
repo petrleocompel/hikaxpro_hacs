@@ -21,6 +21,7 @@
                     "code_format": "Formát kódu (TEXT nebo NUMBER)",
                     "use_code_arming": "Použít kód pro zajištění",
                     "allow_subsystems": "Zahrnout oblasti jako samostatné zóny pro zajištění/odjištění",
+                    "live_events": "Trvalý poslech událostí místo ručních testů",
                     "auto_bypass_on_arm": "Před zajištěním automaticky přemostit otevřené zóny",
                     "code": "Kód",
                     "scan_interval": "Aktualizační interval",
@@ -41,6 +42,7 @@
                     "code_format": "Formát kódu (TEXT nebo NUMBER)",
                     "use_code_arming": "Použít kód pro zajištění",
                     "allow_subsystems": "Zahrnout oblasti jako samostatné zóny pro zajištění/odjištění",
+                    "live_events": "Trvalý poslech událostí místo ručních testů",
                     "auto_bypass_on_arm": "Před zajištěním automaticky přemostit otevřené zóny",
                     "code": "Kód",
                     "scan_interval": "Aktualizační interval",
@@ -60,6 +62,19 @@
         }
     },
     "entity": {
+        "event": {
+            "panel_event": {
+                "name": "Události ústředny",
+                "state_attributes": {
+                    "event_type": {
+                        "state": {
+                            "zone_alarm_tamper": "Poplach zóny nebo sabotáž",
+                            "arm_and_disarm": "Zajištění nebo odjištění"
+                        }
+                    }
+                }
+            }
+        },
         "button": {
             "stream_probe_extended": {
                 "name": "Spustit poslech událostí na 15 minut"
@@ -72,6 +87,17 @@
             }
         },
         "sensor": {
+            "live_stream": {
+                "name": "Spojení pro příjem událostí",
+                "state": {
+                    "connecting": "Připojování",
+                    "listening": "Probíhá poslech",
+                    "retrying": "Čeká na další pokus",
+                    "auth_required": "Relace odmítnuta",
+                    "unsupported": "Nepodporovaná odpověď",
+                    "stopped": "Zastaveno"
+                }
+            },
             "stream_probe": {
                 "name": "Test příjmu událostí",
                 "state": {
