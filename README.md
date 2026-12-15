@@ -128,8 +128,9 @@ Download the [zip](https://github.com/petrleocompel/hikaxpro_hacs/archive/refs/h
 Use the diagnostics download for one AX Pro entry to inspect refresh health,
 device counts, AC data sources and average refresh times without contacting
 the panel. Statistics reset when the entry reloads. Keep full logs private.
-See [the v4 guide](docs/V4.md#what-changes-in-400-alpha5) for how to interpret
-the results.
+Alpha 6 skips the standalone AC request when the current host reading is
+valid. See [the v4 guide](docs/V4.md#what-changes-in-400-alpha6) for the
+five- and six-read paths, error categories and matched changes.
 
 ## FAQ
 

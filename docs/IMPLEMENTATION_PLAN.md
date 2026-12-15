@@ -61,14 +61,14 @@ objects still work.
   A later successful poll can restore them without a reload. The two new
   unique IDs include the config entry ID. Existing AC and host status IDs
   remain unchanged for compatibility.
-- The AC sensor handles documented `ACPowerStatus.connect` and legacy
-  `AcPowerStatus.status` or flat `status`. A missing field permits fallback
-  to the Boolean `ACConnect`. An unrecognized value stays unavailable.
+- In Alpha 6, the AC sensor uses a current boolean `ACConnect` first. The
+  fallback accepts documented `ACPowerStatus.connect`, legacy
+  `AcPowerStatus.status` or flat `status`. Unknown values stay unavailable.
 
 [Regression tests](../tests/test_host_diagnostics.py) cover both synthetic
-panel shapes, missing and conflicting data, recovery, same-name panels and
-the six logical reads. Still verify the live standalone AC response, registry
-behavior and independent reloads on both panels.
+panel shapes, missing and conflicting data, recovery and same-name panels.
+[AC polling tests](../tests/test_host_first_ac.py) cover both request paths.
+Still verify registry behavior and independent reloads on both panels.
 
 ## P1 · Remote battery diagnostics in 3.5.0
 
@@ -100,9 +100,9 @@ and cannot establish button presses.
 
 ## P2 · Reduce duplicate polling without losing fields
 
-A normal successful `_collect_status()` currently issues six logical status
-reads. These are `subSystems`, `zones`, `exDevStatus`, `host`, `acPowerStatus`
-and `batteries`. Setup, authentication, retries and command refreshes are
+A successful `_collect_status()` reads `subSystems`, `zones`, `exDevStatus`,
+`host` and `batteries`. Alpha 6 adds `acPowerStatus` only if the host lacks
+a valid AC reading. Setup metadata, authentication and HTTP retries are
 outside this count.
 
 In v4 Alpha 3, the [request-count tests](../tests/test_poll_sources.py)
@@ -142,9 +142,8 @@ the missing source or the reason.
 
 [Alpha 5 field results](ALPHA_5.md#field-verification-on-ha-202623) cover
 243 successful refreshes. The standalone AC read failed on every one,
-and the host supplied a valid field each time. First evaluate skipping
-the standalone AC read when that field is valid. Keep the existing six
-reads in Alpha 5. Verify freshness during naturally changing values before
+and the host supplied a valid field each time. [Alpha 6](ALPHA_6.md) skips
+that standalone read when the field is valid. Verify freshness during naturally changing values before
 reusing the host peripheral and battery lists. Do not trigger extra
 requests to obtain samples.
 

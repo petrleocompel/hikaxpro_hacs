@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.0.0-alpha.6
+- **feat** — Use the current host AC reading when valid. A normal refresh takes five logical reads, with a sixth when standalone AC data is needed.
+- **feat** — Include per-section error categories and matching changes in battery and peripheral readings in [diagnostics](docs/V4.md#what-changes-in-400-alpha6). The direct peripheral and battery reads remain active.
+
 ## v4.0.0-alpha.5
 - **feat** — Show generic Activity for confirmed local wired zones on the existing zone device. Missing or conflicting data makes the sensor unavailable.
 - **feat** — Distinguish missing, invalid and failed AC reads in [diagnostics](docs/V4.md#what-changes-in-400-alpha5) while preserving the power sensor's fallback.

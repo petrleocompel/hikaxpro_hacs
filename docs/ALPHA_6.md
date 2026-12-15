@@ -44,10 +44,47 @@ Compare the supplied offline schemas and UI with the existing host fields.
 Keep the aggregate count intact. Identify any missing evidence for mapping
 individual categories. No new fault query, inferred cause or panel command.
 
-## Acceptance
+### What the current host response can establish
 
-Exercise transitions between five and six reads, recovery after network
-loss, malformed data, concurrent entries, privacy and statistics. Run the
-offline suite and registry migration, restart and restore checks on HA
-2025.12.5 and 2026.2.3. Resolve review findings before completing the
-local preview. Deployment and live validation are separate steps.
+The supplied Security Control SDK Developer Guide V6.1.5.X defines
+`AlarmHostStatus.HostStatus.ACConnect` as a boolean. It also documents
+`AlarmHostStatus.CommuniStatus.mobile` as `normal` or `break` for the
+mobile connection across GPRS, 3G and 4G. The supplied UI file
+`12_chunk.1bdd4308ddf3fcf140bf.js` uses that field for its
+`mobileNetworkException` filter. This supports a future connection
+diagnostic. It does not identify a specific network generation or tell
+us which conditions contribute to `faultNum`.
+
+The guide describes `HostStatusCap.isSptSubSysFault` as a capability.
+It supplies no current fault list. The separate `ArmStatusList` schema
+also uses `shortCircuit` for a triggered zone. As in the
+[earlier fault investigation](ALPHA_5.md#what-the-supplied-files-establish),
+there is no verified association with an open contact. Keep Activity,
+contact state and the host fault count independent. A future mapping
+needs a completed list of fault categories paired with the operator's
+UI label during a naturally occurring condition.
+
+Offline guide page IDs are `1EE9C20E-87B5-4A32-8992-378820E42C8B`
+(host), `4FEB1EC5-CD66-4A81-88D3-AD5C3459B81C` (communications),
+`B3781633-3021-4FF7-961D-81766C8E5605` (capabilities) and
+`B251F6D3-B2A2-485C-80AF-B87B44E146F6` (partition status).
+
+## Verification
+
+The [local preview](V4.md#what-changes-in-400-alpha6) passed 808 tests
+on each of HA 2025.12.5 and 2026.2.3 with zero network attempts. Both
+versions also passed registry migration, restart and restore checks and
+loaded a standalone copy of the integration. The tests cover transitions
+between five and six reads, recovery, isolation, malformed data and privacy.
+
+Review found that a candidate host peripheral section could pass the offline
+check despite invalid metadata. The evaluator now validates the complete
+section with the wire model and checks remote rows individually. A live
+comparison also yields `unavailable` when the parser rejects a section or
+drops a remote. Regression cases cover invalid output tamper flags, repeater
+names and remote serial fields.
+
+Live validation is pending. After deployment, compare one diagnostics
+download per entry after several regular cycles. Check the last read count,
+the direct AC skip count and the two independent `matched_changes` totals.
+No manual refresh or change to panel state is required.
