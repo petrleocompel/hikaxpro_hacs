@@ -106,7 +106,7 @@ def track_diagnostics(
                     additions.append(entity)
         return additions
 
-    inventory = _diagnostic_inventory(coordinator)
+    inventory = _diagnostic_inventory(coordinator) if coordinator.last_update_success else None
 
     @callback
     def discover() -> None:
@@ -120,6 +120,6 @@ def track_diagnostics(
             async_add_entities(new)
         inventory = current
 
-    initial = collect()
+    initial = collect() if inventory is not None else []
     entry.async_on_unload(coordinator.async_add_listener(discover))
     return initial

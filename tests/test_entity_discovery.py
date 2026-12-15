@@ -111,3 +111,32 @@ def test_late_peripherals_hub_battery_and_optional_fields(setup):
     coordinator.sirens[0] = model.Siren.from_dict({"id": 0, "status": "on"})
     update()
     assert entities == known
+
+
+def test_diagnostics_wait_for_a_successful_snapshot_even_if_inventory_is_unchanged():
+    coordinator = SimpleNamespace(
+        last_update_success=False, remotes={0: object()}, repeaters={}, keypads={},
+        extensions={}, sirens={}, hub_batteries=[],
+    )
+    listeners = []
+    cleanup = []
+    added = []
+
+    def subscribe(callback):
+        listeners.append(callback)
+        return lambda: listeners.remove(callback)
+
+    coordinator.async_add_listener = subscribe
+    entry = SimpleNamespace(entry_id="entry", async_on_unload=cleanup.append)
+    entity = SimpleNamespace(unique_id="remote-0")
+    build = Mock(return_value=[entity])
+    assert modules.sensor.track_diagnostics(coordinator, entry, added.extend, build) == []
+    listeners[0]()
+    build.assert_not_called()
+    coordinator.last_update_success = True
+    listeners[0]()
+    listeners[0]()
+    build.assert_called_once_with(coordinator, "entry")
+    assert added == [entity]
+    cleanup[0]()
+    assert not listeners
