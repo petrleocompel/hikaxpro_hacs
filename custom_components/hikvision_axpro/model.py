@@ -5,6 +5,12 @@ from typing import Any, List, Optional, TypeVar, Callable, Type, Union, cast
 
 _LOGGER = logging.getLogger(__name__)
 
+
+def _warn_rejected(context: str, field: str) -> None:
+    """Log a rejected panel field without its value or the surrounding record."""
+    _LOGGER.warning("Invalid %s field %s", context, field)
+
+
 T = TypeVar("T")
 EnumT = TypeVar("EnumT", bound=Enum)
 
@@ -382,8 +388,7 @@ class Zone:
         try:
             linkage_sub_system = from_union([lambda x: from_list(from_int, x), from_none], obj.get("linkageSubSystem"))
         except:
-            _LOGGER.warning("Invalid zone linkage_sub_system %s", obj.get("linkage_sub_system"))
-            _LOGGER.warning("Zone info: %s", obj)
+            _warn_rejected("zone", "linkageSubSystem")
             linkage_sub_system = None
 
         stay_away = from_union([from_bool, from_none], obj.get("stayAway"))
@@ -418,38 +423,32 @@ class Zone:
         try:
             status = Status(obj.get("status"))
         except:
-            _LOGGER.warning("Invalid status %s", obj.get("status"))
-            _LOGGER.warning("Detector info: %s", obj)
+            _warn_rejected("zone", "status")
             status = None
         try:
             detector_type = from_union([DetectorType, from_none], obj.get("detectorType"))
         except:
-            _LOGGER.warning("Invalid detector type %s", obj.get("detectorType"))
-            _LOGGER.warning("Detector info: %s", obj)
+            _warn_rejected("zone", "detectorType")
             detector_type = None
         try:
             zone_type = from_union([ZoneType, from_none], obj.get("zoneType"))
         except:
-            _LOGGER.warning("Invalid zone type %s", obj.get("zoneType"))
-            _LOGGER.warning("Detector info: %s", obj)
+            _warn_rejected("zone", "zoneType")
             zone_type = None
         try:
             zone_attrib = from_union([ZoneAttrib, from_none], obj.get("zoneAttrib"))
         except:
-            _LOGGER.warning("Invalid zone attrib %s", obj.get("zoneAttrib"))
-            _LOGGER.warning("Detector info: %s", obj)
+            _warn_rejected("zone", "zoneAttrib")
             zone_attrib = None
         try:
             access_module_type = from_union([AccessModuleType, from_none], obj.get("accessModuleType"))
         except:
-            _LOGGER.warning("Invalid accessModuleType %s", obj.get("accessModuleType"))
-            _LOGGER.warning("Detector info: %s", obj)
+            _warn_rejected("zone", "accessModuleType")
             access_module_type = None
         try:
             magnet_shock_current_status = from_union([MagnetShockCurrentStatus.from_dict, from_none], obj.get("MagnetShockCurrentStatus"))
         except:
-            _LOGGER.warning("Invalid MagnetShockCurrentStatus %s", obj.get("MagnetShockCurrentStatus"))
-            _LOGGER.warning("Detector info: %s", obj)
+            _warn_rejected("zone", "MagnetShockCurrentStatus")
             magnet_shock_current_status = None
 
         return Zone(id, name, status, tamper_evident, shielded, bypassed, armed, is_arming, alarm, sub_system_no,
@@ -582,8 +581,7 @@ class SubSys:
         try:
             arming = Arming(obj.get("arming"))
         except:
-            _LOGGER.warning("Invalid subsys attr arming %s", obj.get("arming"))
-            _LOGGER.warning("Subsys: %s", obj)
+            _warn_rejected("area", "arming")
             arming = None
         alarm = from_bool(obj.get("alarm"))
         enabled = from_union([from_bool, from_none], obj.get("enabled"))
@@ -745,8 +743,7 @@ class RelatedChan:
         try:
             relator = from_union([Relator, from_none], obj.get("relator"))
         except:
-            _LOGGER.warning("Invalid relator type %s", obj.get("relator"))
-            _LOGGER.warning("relator info: %s", obj)
+            _warn_rejected("related channel", "relator")
             relator = None
         return RelatedChan(camera_seq, related_chan, linkage_camera_name, relator)
 
@@ -898,14 +895,12 @@ class ZoneConfig:
         try:
             detector_type = DetectorType(obj.get("detectorType"))
         except:
-            _LOGGER.warning("Invalid detectorType %s", obj.get("detectorType"))
-            _LOGGER.warning("Detector info: %s", obj)
+            _warn_rejected("zone config", "detectorType")
             detector_type = DetectorType.OTHER
         try:
             zone_type = from_union([ZoneType, from_none], obj.get("zoneType"))
         except:
-            _LOGGER.warning("Invalid zone type %s", obj.get("zoneType"))
-            _LOGGER.warning("Detector info: %s", obj)
+            _warn_rejected("zone config", "zoneType")
             zone_type = None
         stay_away_enabled = from_union([from_bool, from_none], obj.get("stayAwayEnabled"))
         chime_enabled = from_union([from_bool, from_none], obj.get("chimeEnabled"))
@@ -916,8 +911,7 @@ class ZoneConfig:
             timeout_type = from_union([TimeoutType, from_none],
                                                        obj.get("timeoutType"))
         except:
-            _LOGGER.warning("Invalid timeout_type %s", obj.get("timeoutType"))
-            _LOGGER.warning("Detector info: %s", obj)
+            _warn_rejected("zone config", "timeoutType")
             timeout_type = None
 
         timeout = from_union([from_int, from_none], obj.get("timeout"))
@@ -929,15 +923,13 @@ class ZoneConfig:
         try:
             new_key_zone_trigger_type_cfg = from_union([NewKeyZoneTriggerTypeCFG, from_none], obj.get("newKeyZoneTriggerTypeCfg"))
         except:
-            _LOGGER.warning("Invalid new_key_zone_trigger_type_cfg %s", obj.get("newKeyZoneTriggerTypeCfg"))
-            _LOGGER.warning("Detector info: %s", obj)
+            _warn_rejected("zone config", "newKeyZoneTriggerTypeCfg")
             new_key_zone_trigger_type_cfg = None
 
         try:
             zone_status_cfg = from_union([ZoneStatusCFG, from_none], obj.get("zoneStatusCfg"))
         except:
-            _LOGGER.warning("Invalid zone_status_cfg %s", obj.get("zoneStatusCfg"))
-            _LOGGER.warning("Detector info: %s", obj)
+            _warn_rejected("zone config", "zoneStatusCfg")
             zone_status_cfg = None
 
         sub_system_no = from_union([from_int, from_none], obj.get("subSystemNo"))
@@ -952,15 +944,13 @@ class ZoneConfig:
         try:
             cross_zone_cfg = from_union([CrossZoneCFG.from_dict, from_none], obj.get("CrossZoneCfg"))
         except:
-            _LOGGER.warning("Invalid CrossZoneCfg %s", obj.get("CrossZoneCfg"))
-            _LOGGER.warning("Detector info: %s", obj)
+            _warn_rejected("zone config", "CrossZoneCfg")
             cross_zone_cfg = None
         arm_no_bypass_enabled = from_union([from_bool, from_none], obj.get("armNoBypassEnabled"))
         try:
             related_pircam = from_union([RelatedPIRCAM.from_dict, from_none], obj.get("RelatedPIRCAM"))
         except:
-            _LOGGER.warning("Invalid relatedPIRCAM %s", obj.get("CrossZoneCfg"))
-            _LOGGER.warning("Detector info: %s", obj)
+            _warn_rejected("zone config", "RelatedPIRCAM")
             related_pircam = None
         arm_mode = from_union([ArmModeConf, from_none], obj.get("armMode"))
         zone_attrib = from_union([ZoneAttrib, from_none], obj.get("zoneAttrib"))
@@ -970,21 +960,18 @@ class ZoneConfig:
         try:
             detector_wiring_mode = from_union([DetectorWiringMode, from_none], obj.get("detectorWiringMode"))
         except:
-            _LOGGER.warning("Invalid detector_wiring_mode %s", obj.get("detectorWiringMode"))
-            _LOGGER.warning("Detector info: %s", obj)
+            _warn_rejected("zone config", "detectorWiringMode")
             detector_wiring_mode = None
         try:
             detector_access_mode = from_union([DetectorAccessMode, from_none], obj.get("detectorAccessMode"))
         except:
-            _LOGGER.warning("Invalid detector_access_mode %s", obj.get("detectorAccessMode"))
-            _LOGGER.warning("Detector info: %s", obj)
+            _warn_rejected("zone config", "detectorAccessMode")
             detector_access_mode = None
         anti_masking_enabled = from_union([from_bool, from_none], obj.get("antiMaskingEnabled"))
         try:
             am_mode = from_union([AMMode, from_none], obj.get("AMMode"))
         except:
-            _LOGGER.warning("Invalid AMMode %s", obj.get("AMMode"))
-            _LOGGER.warning("Detector info: %s", obj)
+            _warn_rejected("zone config", "AMMode")
             am_mode = None
         am_delay_time = from_union([from_int, from_none], obj.get("AMDelayTime"))
         pulse_sensitivity = from_union([from_int, from_none], obj.get("pulseSensitivity"))
@@ -995,8 +982,7 @@ class ZoneConfig:
         try:
             access_module_type = from_union([AccessModuleType, from_none], obj.get("accessModuleType"))
         except:
-            _LOGGER.warning("Invalid accessModuleType %s", obj.get("accessModuleType"))
-            _LOGGER.warning("Zone config: %s", obj)
+            _warn_rejected("zone config", "accessModuleType")
             access_module_type = None
         delay_time = from_union([from_int, from_none], obj.get("delayTime"))
         timeout_limit = from_union([from_bool, from_none], obj.get("timeoutLimit"))
@@ -1009,8 +995,7 @@ class ZoneConfig:
         try:
             alarm_sound_interlink = from_union([AlarmSoundInterlink.from_dict, from_none], obj.get("AlarmSoundInterlink"))
         except:
-            _LOGGER.warning("Invalid AlarmSoundInterlink %s", obj.get("AlarmSoundInterlink"))
-            _LOGGER.warning("Detector info: %s", obj)
+            _warn_rejected("zone config", "AlarmSoundInterlink")
             alarm_sound_interlink = None
         address = from_union([from_int, from_none], obj.get("address"))
         module_type = from_union([from_str, from_none], obj.get("moduleType"))

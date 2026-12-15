@@ -61,8 +61,7 @@ async def async_setup_entry(
             zone_config = coordinator.devices.get(zone.zone.id)
             detector_type: DetectorType | None
             if zone_config is not None:
-                _LOGGER.debug("Adding device with zone config: %s", zone)
-                _LOGGER.debug("+ config: %s", zone_config)
+                _LOGGER.debug("Adding zone device with config")
                 detector_type = zone_config.detector_type
                 device_registry.async_get_or_create(
                     config_entry_id=entry.entry_id,
@@ -80,8 +79,7 @@ async def async_setup_entry(
                     sw_version=zone.zone.version,
                 )
             else:
-                _LOGGER.debug("Zone config empty")
-                _LOGGER.debug("Adding device: %s", zone)
+                _LOGGER.debug("Adding zone device without config")
                 detector_type = zone.zone.detector_type
                 device_registry.async_get_or_create(
                     config_entry_id=entry.entry_id,
@@ -100,8 +98,7 @@ async def async_setup_entry(
                 )
 
             _LOGGER.debug(
-                "Compare %s is %s == %s",
-                detector_type,
+                "Zone detector type identity %s equality %s",
                 detector_type is DetectorType.MAGNET_SHOCK_DETECTOR,
                 detector_type == DetectorType.MAGNET_SHOCK_DETECTOR,
             )
@@ -121,7 +118,7 @@ async def async_setup_entry(
                 devices.append(HikSignalInfo(coordinator, zone.zone, entry.entry_id))
             if zone.zone.status is not None:
                 devices.append(HikStatusInfo(coordinator, zone.zone, entry.entry_id))
-    _LOGGER.debug("setting up - sensors: %s", ",".join(x.name for x in devices))
+    _LOGGER.debug("Setting up %s sensors", len(devices))
     async_add_entities(devices, False)
 
 

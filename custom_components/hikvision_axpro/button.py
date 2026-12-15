@@ -32,7 +32,7 @@ async def async_setup_entry(
     if coordinator.one_key_alarm_supported is True:
         entities.append(HikOneKeyAlarmButton(coordinator, entry.entry_id))
         entities.append(HikOneKeyAlarmClearButton(coordinator, entry.entry_id))
-    _LOGGER.debug("setting up buttons: %s", entities)
+    _LOGGER.debug("Setting up %s buttons", len(entities))
     async_add_entities(entities, False)
 
 

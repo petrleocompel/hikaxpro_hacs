@@ -35,7 +35,7 @@ async def async_setup_entry(
     devices = []
     if coordinator.relays is not None:
         for [switch_id, switch] in coordinator.relays.items():
-            _LOGGER.debug("Adding switch with config: %s", switch)
+            _LOGGER.debug("Adding relay switch")
             device_registry.async_get_or_create(
                 config_entry_id=entry.entry_id,
                 identifiers={(DOMAIN, str(entry.entry_id) + "-relay-" + str(switch_id))},
@@ -60,7 +60,7 @@ async def async_setup_entry(
             sw_version=siren.version,
         )
         devices.append(HikSirenSwitch(coordinator, siren_id, entry.entry_id))
-    _LOGGER.debug("setting up - switches: %s", devices)
+    _LOGGER.debug("Setting up %s switches", len(devices))
     async_add_entities(devices, False)
 
 
@@ -118,10 +118,10 @@ class HikRelaySwitch(CoordinatorEntity, SwitchEntity):
                 self.async_write_ha_state()
             else:
                 self._available = False
-                _LOGGER.exception("Error turn on for switch %s", self.entity_id)
-        except Exception:  # noqa: BLE001
+                _LOGGER.error("Relay switch turn on failed")
+        except Exception as err:  # noqa: BLE001
             self._available = False
-            _LOGGER.exception("Error turn on for switch %s", self.entity_id)
+            _LOGGER.error("Relay switch turn on failed (%s)", type(err).__name__)
 
     async def async_turn_off(self):
         """Turn the entity off."""
@@ -133,10 +133,10 @@ class HikRelaySwitch(CoordinatorEntity, SwitchEntity):
                 self.async_write_ha_state()
             else:
                 self._available = False
-                _LOGGER.exception("Error turn off for switch %s", self.entity_id)
-        except Exception:  # noqa: BLE001
+                _LOGGER.error("Relay switch turn off failed")
+        except Exception as err:  # noqa: BLE001
             self._available = False
-            _LOGGER.exception("Error turn off for switch %s", self.entity_id)
+            _LOGGER.error("Relay switch turn off failed (%s)", type(err).__name__)
 
 
 class HikSirenSwitch(CoordinatorEntity, SwitchEntity):
