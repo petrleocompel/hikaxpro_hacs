@@ -143,9 +143,11 @@ the missing source or the reason.
 [Alpha 5 field results](ALPHA_5.md#field-verification-on-ha-202623) cover
 243 successful refreshes. The standalone AC read failed on every one,
 and the host supplied a valid field each time. [Alpha 6](ALPHA_6.md) skips
-that standalone read when the field is valid. Verify freshness during naturally changing values before
-reusing the host peripheral and battery lists. Do not trigger extra
-requests to obtain samples.
+that standalone read when the field is valid. The [Alpha 6 field results](ALPHA_6.md#field-results)
+confirm 224 skips in 224 successful cycles. Retain the five-read path
+while investigating one M2H battery difference and collecting evidence
+of matching changes for peripherals and the M-WE battery. Do not trigger
+extra requests to obtain samples.
 
 The operator explained the panel fault reports. Keep the aggregate count
 faithful to the panel. The count alone cannot identify individual causes.

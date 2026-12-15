@@ -84,7 +84,38 @@ comparison also yields `unavailable` when the parser rejects a section or
 drops a remote. Regression cases cover invalid output tamper flags, repeater
 names and remote serial fields.
 
-Live validation is pending. After deployment, compare one diagnostics
-download per entry after several regular cycles. Check the last read count,
-the direct AC skip count and the two independent `matched_changes` totals.
-No manual refresh or change to panel state is required.
+## Field results
+
+The two operator exports from HA 2026.2.3 running Alpha 6 cover 112
+successful refreshes per panel. Both report zero failed cycles, empty
+optional error counters and a successful last refresh with five reads.
+
+| Measurement | DS-PWA96-M-WE | DS-PWA96-M2H-WE |
+| --- | ---: | ---: |
+| Valid host AC and skipped direct AC | 112 / 112 | 112 / 112 |
+| Peripheral list matches | 112 / 112 | 112 / 112 |
+| Matched peripheral changes | 0 | 0 |
+| Hub battery list matches | 112 / 112 | 111 / 112 |
+| Matched hub battery changes | 0 | 14 |
+| Mean refresh time | 172.85 ms | 174.50 ms |
+| Mean host read | 99.65 ms | 102.66 ms |
+
+Across 224 cycles the integration avoided 224 standalone AC reads.
+That gives 1,120 logical reads compared with 1,344 for the same number
+of six-read cycles. These counts exclude HTTP retries and setup metadata.
+The [Alpha 5 samples](ALPHA_5.md#field-verification-on-ha-202623) had
+slightly higher mean cycle times, although their mean host reads were
+faster. These separate observation windows cannot isolate the effect on
+latency. The live samples did not exercise the AC fallback.
+
+The M2H battery sources agreed across 14 observed transitions. They also
+differed once and matched on the latest refresh. The comparison includes
+all battery fields and their types. The counters cannot identify the
+field, determine which source changed first or establish a battery fault.
+Neither panel showed matched peripheral changes. The M-WE battery had
+no matched changes either. Static agreement alone cannot verify freshness.
+
+Keep both direct reads enabled. For the next validation, distinguish
+differences in battery percentage, voltage, status, inventory and other
+fields with fixed counters. Check for agreement on the next regular
+refresh without extra requests, identifiers or raw readings.
