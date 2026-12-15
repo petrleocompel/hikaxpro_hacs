@@ -55,6 +55,14 @@ make the entity unavailable. In automations, check for the specific state
 you need. See the [v4 guide](docs/V4.md#what-changes-in-400-alpha3) for
 the diagnostic comparison of status sources.
 
+### Local wired activity in v4
+
+On M2H, look for **Activity** on a local wired zone reported as `other`
+with `localTransmitter`. It reads **on** for `trigger`, **off** for
+`online` and **unavailable** for other states. It describes the input
+without assuming a particular detector type. Brief activity between polls
+can be missed.
+
 ### Remote batteries
 
 Each detected key fob gets a low-battery diagnostic from the regular
@@ -117,10 +125,11 @@ Download the [zip](https://github.com/petrleocompel/hikaxpro_hacs/archive/refs/h
 
 ## Diagnostics in v4
 
-Use the diagnostics download for one AX Pro entry to inspect refresh health
-and device counts without contacting the panel. The optional refresh log also
-shows counts. Keep full logs private. See [the v4 guide](docs/V4.md) for what
-is included and how to handle unavailable area readings.
+Use the diagnostics download for one AX Pro entry to inspect refresh health,
+device counts, AC data sources and average refresh times without contacting
+the panel. Statistics reset when the entry reloads. Keep full logs private.
+See [the v4 guide](docs/V4.md#what-changes-in-400-alpha5) for how to interpret
+the results.
 
 ## FAQ
 

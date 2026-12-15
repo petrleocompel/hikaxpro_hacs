@@ -54,6 +54,21 @@ Guide page IDs for offline lookup are `B5901650-4E5E-49E0-8E42-4E06332A1CDF`
 (query), `CEA68237-B5AF-4ED5-9E22-9A79CFBA71DF` (request) and
 `63509651-9C35-4AD9-BA67-CB559F9C4108` (response).
 
-## Acceptance
+## Offline verification
 
-Run the offline suite and registry rehearsal on HA 2025.12.5 and 2026.2.3. Review the implementation and resolve findings before the local preview. Do not deploy, restart the test instance, access the panels or publish a release as part of this work.
+The [local preview](V4.md#what-changes-in-400-alpha5) keeps the client at
+`hikaxpro==2.3.1`. On each of HA 2025.12.5 and 2026.2.3, the offline suite
+passed 594 tests with zero network attempts. The registry migration,
+restart and backup rehearsal passed on both versions. An isolated copy
+of the component also imported successfully on both versions.
+
+Review found that the configuration parser's compatibility default
+`other` could create Activity without a reported detector type. The
+fix preserves the fallback for existing consumers and separately tracks
+whether the mapping was reported and parsed. The follow-up review verified
+the fix and found no further issues in the scoped changes.
+
+Field verification remains open. After a separate deployment, compare
+Activity with naturally occurring changes on M2H and collect one diagnostic
+download per entry after several regular refreshes. The Alpha 4 exports
+cannot establish which AC source was missing or invalid.

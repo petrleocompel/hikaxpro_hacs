@@ -1,5 +1,10 @@
 # Changelog
 
+## v4.0.0-alpha.5
+- **feat** — Show generic Activity for confirmed local wired zones on the existing zone device. Missing or conflicting data makes the sensor unavailable.
+- **feat** — Distinguish missing, invalid and failed AC reads in [diagnostics](docs/V4.md#what-changes-in-400-alpha5) while preserving the power sensor's fallback.
+- **feat** — Track refresh successes, failures, average times and source comparisons per entry until reload. No additional panel reads are required.
+
 ## v4.0.0-alpha.4
 - **fix** — Discard timed-out or cancelled refreshes. Stop between requests and prevent overlapping status reads on the same coordinator.
 - **feat** — Include the duration and logical read count of the latest successful refresh in per-entry diagnostics.
