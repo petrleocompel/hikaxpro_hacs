@@ -18,9 +18,14 @@ The Security Control SDK HTML guide (V6.1.5.X) focuses on `SecurityCP` status/co
 
 ## What we already observed on AX Pro
 
-Prior experiments (see [#143](https://github.com/petrleocompel/hikaxpro_hacs/issues/143)):
+The [December 2024 HTTP samples](https://github.com/petrleocompel/hikaxpro_hacs/issues/143#issuecomment-2539078982)
+include an important example from an armed installation.
 
-- Stream can emit `cidEvent` payloads for **arm / disarm**.
+- An active `eventType = cidEvent` envelope contains `CIDEvent.type = zoneAlarmTamper`,
+  code 1103, zone and system fields. The reporter observed repeated delivery.
+  This is evidence for an event notification. It cannot determine that every
+  such event has the same cause or establish when a panel clears an alarm.
+- The stream can emit `cidEvent` payloads for **arm / disarm**.
 - Arm and disarm share the same CID event type (`armAndDisarm`). Distinguishing them needs careful state correlation.
 - It is still unclear whether **disarmed zone motion** (PIR trigger for automations) is pushed on the stream, or only when the area is armed / when ARC-style notification flags are enabled.
 
@@ -57,8 +62,8 @@ works. No panel changes are needed to investigate the HTTP stream.
 | `onData` | Parses JSON, reads `CIDEvent` and its `upload` time, then updates a new-event indicator. |
 
 The UI callback receives worker output. The original socket frames may have a
-different shape. Preserve the observed casing of `CIDEvent` separately from
-the earlier HTTP observations. The notification indicator alone cannot
+different shape. The HTTP example also contains an uppercase `CIDEvent`
+object. Casing alone cannot identify a transport. The notification indicator cannot
 establish that zone state changes reach this client.
 
 ## Bounded HTTP read on panel A
@@ -88,12 +93,18 @@ No state change was requested and no raw payload was retained.
    suppression, unload and reconciliation with the next successful poll.
    The integration should remain usable if event delivery stops.
 
-## Product decision
+## GitHub evidence and product decision
 
-Do **not** ship alertStream yet:
+The [Node-RED implementation](https://github.com/Supergiovane/node-red-contrib-hikvision-ultimate/blob/cd76ed539aa1cc8bf68e2e5be5b4c3d93c5b0770/nodes/AXPro-config.js#L269)
+opens the HTTP stream and [reads zone status separately](https://github.com/Supergiovane/node-red-contrib-hikvision-ultimate/blob/cd76ed539aa1cc8bf68e2e5be5b4c3d93c5b0770/nodes/AXPro-config.js#L435-L458).
+Its [CID handling](https://github.com/Supergiovane/node-red-contrib-hikvision-ultimate/blob/cd76ed539aa1cc8bf68e2e5be5b4c3d93c5b0770/nodes/hikvisionUltimateAxPro.js#L31-L55)
+does not establish push delivery of [disarmed PIR motion](https://github.com/petrleocompel/hikaxpro_hacs/issues/2).
+[HACS PR #216](https://github.com/petrleocompel/hikaxpro_hacs/pull/216) handles
+triggered areas in polled state. None of the five open HACS PRs reviewed
+on 2026-12-15 supplies a live listener.
 
-- Incomplete event taxonomy for AX Pro
-- Risk of panel instability (same class of load issues as aggressive polling)
-- Arm/disarm events alone do not solve the main automation use case in #143
-
-Keep the configurable scan interval and use peripheral and zone polling for entity updates.
+Prioritize verification of discrete alarm notifications. The
+offline probe in the companion library checkout recognizes
+`zoneAlarmTamper` and withholds raw values. See the [staged listener
+plan](ALPHA_7.md#live-alarm-plan). Keep normal polling active
+and leave the listener off until the evidence and load checks pass.

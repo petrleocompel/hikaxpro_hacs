@@ -125,6 +125,12 @@ Download the [zip](https://github.com/petrleocompel/hikaxpro_hacs/archive/refs/h
 
 ## Diagnostics in v4
 
+On the panel device, check LAN, Wi-Fi, mobile network and cloud connectivity,
+LAN IP conflict, signal levels (0–4) and failed refreshes. The panel reports
+its own connections. Home Assistant continues to use the local API. Enable
+**Refresh duration** to record cycle times in milliseconds. It is disabled
+by default to limit history writes. See [Alpha 7 diagnostics](docs/ALPHA_7.md#alpha-7-diagnostics).
+
 Use the diagnostics download for one AX Pro entry to inspect refresh health,
 device counts, AC data sources and average refresh times without contacting
 the panel. Statistics reset when the entry reloads. Keep full logs private.

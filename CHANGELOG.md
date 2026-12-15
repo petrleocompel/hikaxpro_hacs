@@ -1,5 +1,10 @@
 # Changelog
 
+## v4.0.0-alpha.7
+- **feat** — Show panel network and cloud connectivity, LAN IP conflicts and available signal levels from the existing host response.
+- **feat** — Add a failed refresh counter and an optional refresh duration sensor. Both use local measurements.
+- **feat** — Identify battery difference categories and matched reading changes in [entry diagnostics](docs/ALPHA_7.md#reading-the-next-diagnostic-download). Keep both direct reads and the current polling interval.
+
 ## v4.0.0-alpha.6
 - **feat** — Use the current host AC reading when valid. A normal refresh takes five logical reads, with a sixth when standalone AC data is needed.
 - **feat** — Include per-section error categories and matching changes in battery and peripheral readings in [diagnostics](docs/V4.md#what-changes-in-400-alpha6). The direct peripheral and battery reads remain active.
