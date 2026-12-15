@@ -24,7 +24,7 @@
                     "auto_bypass_on_arm": "Anular automaticamente as zonas abertas antes de armar",
                     "code": "Código",
                     "scan_interval": "Intervalo de consulta do sistema",
-                    "debug": "Habilitar saída de depuração"
+                    "debug": "Registrar o número de dispositivos a cada atualização"
                 }
             }
         }
@@ -44,7 +44,7 @@
                     "auto_bypass_on_arm": "Anular automaticamente as zonas abertas antes de armar",
                     "code": "Código",
                     "scan_interval": "Intervalo de consulta do sistema",
-                    "debug": "Habilitar saída de depuração"
+                    "debug": "Registrar o número de dispositivos a cada atualização"
                 }
             }
         },
@@ -62,6 +62,24 @@
     "exceptions": {
         "invalid_code": {
             "message": "O código digitado não é válido"
+        },
+        "no_panel_configured": {
+            "message": "Nenhum painel AX Pro está configurado."
+        },
+        "panel_target_required": {
+            "message": "Especifique config_entry_id quando houver vários painéis configurados."
+        },
+        "invalid_panel_target": {
+            "message": "Forneça um config_entry_id não vazio."
+        },
+        "unknown_panel_target": {
+            "message": "Identificador config_entry_id do AX Pro desconhecido."
+        },
+        "panel_not_loaded": {
+            "message": "O painel AX Pro selecionado não está carregado."
+        },
+        "registry_migration_failed": {
+            "message": "Falha ao migrar o registro de entidades do AX Pro. Verifique se há entidades duplicadas e vínculos de dispositivo ausentes antes de tentar novamente."
         }
     }
 }

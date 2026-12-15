@@ -3,12 +3,13 @@
 import asyncio
 from asyncio import timeout
 from collections.abc import Mapping
-import contextlib
 from datetime import timedelta
 import logging
+from xml.parsers.expat import ExpatError
 
 import hikaxpro
 from requests.exceptions import ConnectionError as RequestsConnectionError
+from requests.exceptions import Timeout as RequestsTimeout
 import xmltodict
 
 from homeassistant.components.alarm_control_panel import (
@@ -60,7 +61,6 @@ from .model import (
     Siren,
     Status,
     SubSys,
-    SubSystemResponse,
     Zone,
     ZoneConfig,
     ZonesConf,
@@ -92,9 +92,55 @@ PLATFORMS: list[Platform] = [
 ]
 _LOGGER = logging.getLogger(__name__)
 
+_CONNECTION_ERRORS = (TimeoutError, ConnectionError, RequestsConnectionError, RequestsTimeout)
+# The wire models use assertions for type checks. Client exceptions may
+# include a full response, so never expose them as HA error messages.
+_RESPONSE_ERRORS = (
+    AssertionError, KeyError, TypeError, ValueError, ExpatError,
+    hikaxpro.errors.UnexpectedResponseCodeError,
+    hikaxpro.errors.IncorrectResponseContentError,
+)
 
-def _filter_enabled(n: SubSys) -> bool:
-    return n.enabled
+
+def _area_snapshot(
+    payload: object, separate_areas: bool
+) -> tuple[dict[int, SubSys], AlarmControlPanelState | None]:
+    """Keep good areas, but never infer a disarm from missing status."""
+    rows = payload.get("SubSysList") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        return {}, None
+    areas: dict[int, SubSys] = {}
+    duplicates = set()
+    malformed = False
+    triggered = False
+    for row in rows:
+        try:
+            area = SubSys.from_dict(row["SubSys"])
+        except (KeyError, TypeError, ValueError, AssertionError):
+            malformed = True
+            continue
+        if not area.enabled:
+            continue
+        triggered |= area.alarm
+        if area.id in areas:
+            duplicates.add(area.id)
+        areas[area.id] = area
+    for area_id in duplicates:
+        del areas[area_id]
+
+    if triggered:
+        return areas, AlarmControlPanelState.TRIGGERED
+    selected = [area for area in areas.values() if not separate_areas or area.id == 1]
+    if malformed or duplicates or not selected:
+        return areas, None
+    # Retain the existing priority for known armed states.
+    status = combined_alarm_state(selected)
+    if status == "disarmed":
+        if any(area.arming is None for area in selected):
+            return areas, None
+        if any(area.arming == Arming.ARMING for area in selected):
+            return areas, AlarmControlPanelState.ARMING
+    return areas, AlarmControlPanelState(status)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigEntry):
@@ -196,22 +242,32 @@ def _coordinator_for_service(
     entries = {entry.entry_id: entry for entry in hass.config_entries.async_entries(DOMAIN)}
     if "config_entry_id" not in call.data:
         if not entries:
-            raise ServiceValidationError("No AX Pro panel is configured.")
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="no_panel_configured"
+            )
         if len(entries) != 1:
-            raise ServiceValidationError("Specify config_entry_id when multiple panels are configured.")
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="panel_target_required"
+            )
         entry = next(iter(entries.values()))
     else:
         entry_id = call.data["config_entry_id"]
         if not isinstance(entry_id, str) or not entry_id.strip():
-            raise ServiceValidationError("Provide a non-empty config_entry_id.")
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="invalid_panel_target"
+            )
         if entry_id not in entries:
-            raise ServiceValidationError("Unknown AX Pro config_entry_id.")
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="unknown_panel_target"
+            )
         entry = entries[entry_id]
 
     entry_data = hass.data.get(DOMAIN, {}).get(entry.entry_id)
     coordinator = entry_data.get(DATA_COORDINATOR) if isinstance(entry_data, Mapping) else None
     if entry.state is not ConfigEntryState.LOADED or coordinator is None:
-        raise ServiceValidationError("The selected AX Pro panel is not loaded.")
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="panel_not_loaded"
+        )
     return coordinator
 
 
@@ -230,7 +286,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # HA persists config entries and registry rows on separate schedules.
     # Recover if only the schema change reached disk before an interruption.
     if not migrate_unique_ids(hass, entry):
-        raise ConfigEntryError("Conflicting AX Pro entity IDs. Check the registry before retrying.")
+        raise ConfigEntryError(
+            translation_domain=DOMAIN, translation_key="registry_migration_failed"
+        )
 
     host = entry.data[CONF_HOST]
     username = entry.data[CONF_USERNAME]
@@ -248,15 +306,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         CONF_SCAN_INTERVAL, SCAN_INTERVAL.total_seconds()
     )
 
-    if entry.data.get(ENABLE_DEBUG_OUTPUT):
-        with contextlib.suppress(Exception):
-            axpro.set_logging_level(logging.DEBUG)
-
     try:
         async with timeout(10):
             mac = await hass.async_add_executor_job(axpro.get_interface_mac_address, 1)
-    except (TimeoutError, ConnectionError, RequestsConnectionError) as ex:
-        raise ConfigEntryNotReady from ex
+    except _CONNECTION_ERRORS as ex:
+        raise ConfigEntryNotReady("AX Pro connection failed") from ex
+    except _RESPONSE_ERRORS:
+        raise ConfigEntryNotReady("Invalid AX Pro setup response") from None
 
     if not isinstance(mac, str) or not mac.strip():
         raise ConfigEntryNotReady("Panel interface identity is unavailable")
@@ -272,12 +328,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         update_interval,
         use_sub_systems,
         auto_bypass_on_arm=auto_bypass_on_arm,
+        config_entry=entry,
+        debug_summary=entry.data.get(ENABLE_DEBUG_OUTPUT, False),
     )
     try:
         async with timeout(10):
             await hass.async_add_executor_job(coordinator.init_device)
-    except (TimeoutError, ConnectionError, RequestsConnectionError) as ex:
-        raise ConfigEntryNotReady from ex
+    except _CONNECTION_ERRORS as ex:
+        raise ConfigEntryNotReady("AX Pro connection failed") from ex
+    except _RESPONSE_ERRORS:
+        raise ConfigEntryNotReady("Invalid AX Pro setup response") from None
     migrate_invalid_entity_ids(hass, entry)
 
     hass.data.setdefault(DOMAIN, {})
@@ -341,6 +401,9 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         update_interval: float,
         use_sub_systems=False,
         auto_bypass_on_arm=False,
+        *,
+        config_entry: ConfigEntry | None = None,
+        debug_summary=False,
     ) -> None:
         """Initialize global data updater and AXPro API."""
         self.axpro = axpro
@@ -354,6 +417,8 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         self.code = code
         self.use_sub_systems = use_sub_systems
         self.auto_bypass_on_arm = auto_bypass_on_arm
+        # The client logger is shared across entries and can emit raw sessions.
+        self.debug_summary = debug_summary
         self.sub_systems = {}
         self.devices = {}
         self.relays = {}
@@ -374,6 +439,7 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         super().__init__(
             hass,
             _LOGGER,
+            config_entry=config_entry,
             name=DOMAIN,
             update_interval=timedelta(seconds=update_interval),
         )
@@ -386,9 +452,8 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
 
         if response.status_code != 200:
             raise hikaxpro.errors.UnexpectedResponseCodeError(
-                response.status_code, response.text
+                response.status_code, "device info failed"
             )
-        _LOGGER.debug(response.text)
         return xmltodict.parse(response.text)
 
     def init_device(self):
@@ -396,7 +461,6 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         self.device_info = self._get_device_info()
         self.device_name = self.device_info["DeviceInfo"]["deviceName"]
         self.device_model = self.device_info["DeviceInfo"]["model"]
-        _LOGGER.debug(self.device_info)
         self.load_devices()
         self.load_relays()
         self.load_host_control_capabilities()
@@ -430,14 +494,14 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
                 self.siren_ctrl_supported,
             )
         except Exception:  # noqa: BLE001 - firmware varies
-            _LOGGER.debug("HostControlCap load failed", exc_info=True)
+            _LOGGER.debug("HostControlCap load failed")
 
     def load_relays(self):
         """Load relays."""
         devices = self._load_relays()
         if devices is not None:
             self.relays = {}
-            for item in devices.list:
+            for item in devices.list or []:
                 self.relays[item.output.id] = item.output
 
     def _load_relays(self) -> OutputConfList:
@@ -448,9 +512,8 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
 
         if response.status_code != 200:
             raise hikaxpro.errors.UnexpectedResponseCodeError(
-                response.status_code, response.text
+                response.status_code, "output configuration failed"
             )
-        _LOGGER.debug(response.text)
         return OutputConfList.from_dict(response.json())
 
     def load_ext_devices_status(self):
@@ -525,9 +588,8 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
 
         if response.status_code != 200:
             raise hikaxpro.errors.UnexpectedResponseCodeError(
-                response.status_code, response.text
+                response.status_code, "zone configuration failed"
             )
-        _LOGGER.debug(response.text)
         return ZonesConf.from_dict(response.json())
 
     def _update_relays_status(self) -> RelayStatusSearchResponse:
@@ -550,46 +612,18 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
 
         if response.status_code != 200:
             raise hikaxpro.errors.UnexpectedResponseCodeError(
-                response.status_code, response.text
+                response.status_code, "output status failed"
             )
-        _LOGGER.debug(response.text)
         return RelayStatusSearchResponse.from_dict(response.json())
 
     def _update_data(self) -> None:
         """Fetch data from axpro via sync functions."""
-        status = AlarmControlPanelState.DISARMED
-        status_json = self.axpro.subsystem_status()
-        try:
-            subsys_resp = SubSystemResponse.from_dict(status_json)
-            subsys_arr: list[SubSys] = []
-            if subsys_resp is not None and subsys_resp.sub_sys_list is not None:
-                subsys_arr = []
-                for sublist in subsys_resp.sub_sys_list:
-                    subsys_arr.append(sublist.sub_sys)
-
-            subsys_arr = list(filter(_filter_enabled, subsys_arr))
-            self.sub_systems = {}
-            for subsys in subsys_arr:
-                self.sub_systems[subsys.id] = subsys
-            status = AlarmControlPanelState(
-                combined_alarm_state(
-                    subsys_arr, 1 if self.use_sub_systems else None
-                )
-            )
-            _LOGGER.debug("SubSystem status: %s", subsys_resp)
-        except:
-            _LOGGER.warning("Error getting status: %s", status_json)
-        _LOGGER.debug("Axpro status: %s", status)
-        self.state = status
-
+        areas, state = _area_snapshot(self.axpro.subsystem_status(), self.use_sub_systems)
         zone_response = self.axpro.zone_status()
         zone_status = ZonesResponse.from_dict(zone_response)
-        self.zone_status = zone_status
         zones = {}
         for zone in zone_status.zone_list:
             zones[zone.zone.id] = zone.zone
-        self.zones = zones
-        _LOGGER.debug("Zones: %s", zone_response)
         # peripherals from exDevStatus
         devices_status = self._load_ext_devices_status()
         relays_status: dict[int, OutputStatusFull] = {}
@@ -623,14 +657,23 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
                         and item.extension_module.id is not None
                     ):
                         extensions[item.extension_module.id] = item.extension_module
+        # Publish mandatory sections together after all three reads succeed.
+        self.sub_systems = areas
+        self.state = state
+        self.zone_status = zone_status
+        self.zones = zones
         self.relays_status = relays_status
         self.sirens = sirens
         self.keypads = keypads
         self.repeaters = repeaters
         self.extensions = extensions
         self.remotes = remotes
-        _LOGGER.debug(
-            "Peripheral counts: relays=%d sirens=%d keypads=%d repeaters=%d extensions=%d remotes=%d",
+        _LOGGER.log(
+            logging.INFO if self.debug_summary else logging.DEBUG,
+            "AX Pro refresh counts areas=%d zones=%d relays=%d sirens=%d "
+            "keypads=%d repeaters=%d extensions=%d remotes=%d",
+            len(self.sub_systems),
+            len(zones),
             len(relays_status),
             len(sirens),
             len(keypads),
@@ -645,7 +688,7 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         try:
             payload = self.axpro.host_status()
         except Exception:  # noqa: BLE001 - panel firmware varies
-            _LOGGER.debug("host status unavailable", exc_info=True)
+            _LOGGER.debug("host status unavailable")
             payload = None
         self.host_status, self.host_status_node = store_host_status(payload)
 
@@ -659,7 +702,7 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
             else:
                 self.ac_power_status = None
         except Exception:  # noqa: BLE001
-            _LOGGER.debug("AC power status unavailable", exc_info=True)
+            _LOGGER.debug("AC power status unavailable")
             self.ac_power_status = None
 
         try:
@@ -677,7 +720,7 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
                         batteries.append(battery)
             self.hub_batteries = batteries
         except Exception:  # noqa: BLE001
-            _LOGGER.debug("hub batteries unavailable", exc_info=True)
+            _LOGGER.debug("hub batteries unavailable")
             self.hub_batteries = []
 
     async def _async_update_data(self) -> None:
@@ -685,8 +728,10 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         try:
             async with timeout(10):
                 await self.hass.async_add_executor_job(self._update_data)
-        except ConnectionError as error:
-            raise UpdateFailed(error) from error
+        except _CONNECTION_ERRORS:
+            raise UpdateFailed("AX Pro status request failed") from None
+        except _RESPONSE_ERRORS:
+            raise UpdateFailed("Invalid AX Pro status response") from None
 
     async def async_arm_home(self, sub_id: int | None = None, with_bypass: bool = False):
         """Arm alarm panel in home state."""
@@ -770,9 +815,8 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         )
         if response.status_code != 200:
             raise hikaxpro.errors.UnexpectedResponseCodeError(
-                response.status_code, response.text
+                response.status_code, "relay command failed"
             )
-        _LOGGER.debug(response.text)
         return JSONResponseStatus.from_dict(response.json())
 
     async def relay_on(self, relay_id: int):
@@ -802,9 +846,9 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         )
         if response.status_code != 200:
             raise hikaxpro.errors.UnexpectedResponseCodeError(
-                response.status_code, response.text
+                response.status_code,
+                "notSupport" if "notSupport" in response.text else "siren command failed",
             )
-        _LOGGER.debug(response.text)
         return JSONResponseStatus.from_dict(response.json())
 
     async def siren_on(self, siren_id: int) -> bool:
@@ -821,7 +865,7 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
             if "notSupport" in str(err):
                 self.siren_control_supported[siren_id] = False
                 _LOGGER.warning(
-                    "Siren %s control not supported by this panel/device", siren_id
+                    "Siren control not supported by this panel/device"
                 )
                 return False
             raise
@@ -840,7 +884,7 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
             if "notSupport" in str(err):
                 self.siren_control_supported[siren_id] = False
                 _LOGGER.warning(
-                    "Siren %s control not supported by this panel/device", siren_id
+                    "Siren control not supported by this panel/device"
                 )
                 return False
             raise
@@ -859,9 +903,8 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         )
         if response.status_code != 200:
             raise hikaxpro.errors.UnexpectedResponseCodeError(
-                response.status_code, response.text
+                response.status_code, "one-key alarm command failed"
             )
-        _LOGGER.debug(response.text)
         return JSONResponseStatus.from_dict(response.json())
 
     async def one_key_alarm_on(self) -> bool:

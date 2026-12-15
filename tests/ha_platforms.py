@@ -102,12 +102,19 @@ class _AlarmControlPanelState(str):
 
 
 class _DataUpdateCoordinator:
-    def __init__(self, hass: Any, logger: Any, *, name: str, update_interval: Any) -> None:
+    def __init__(self, hass: Any, logger: Any, *, name: str, update_interval: Any, config_entry=None) -> None:
         self.hass = hass
         self.logger = logger
         self.name = name
         self.update_interval = update_interval
         self.last_update_success = True
+
+
+class _TranslatedError(Exception):
+    def __init__(self, *args, translation_domain=None, translation_key=None):
+        super().__init__(*args)
+        self.translation_domain = translation_domain
+        self.translation_key = translation_key
 
 
 class _UnexpectedResponseCodeError(Exception):
@@ -165,7 +172,9 @@ def _ha_stubs() -> dict[str, types.ModuleType]:
         ),
     )
     requests_exc = _module(
-        "requests.exceptions", ConnectionError=type("ConnectionError", (OSError,), {})
+        "requests.exceptions",
+        ConnectionError=type("ConnectionError", (OSError,), {}),
+        Timeout=type("Timeout", (OSError,), {}),
     )
     binary_entity = type(
         "BinarySensorEntity",
@@ -226,9 +235,9 @@ def _ha_stubs() -> dict[str, types.ModuleType]:
         ),
         "homeassistant.exceptions": _module(
             "homeassistant.exceptions",
-            ConfigEntryError=type("ConfigEntryError", (Exception,), {}),
+            ConfigEntryError=type("ConfigEntryError", (_TranslatedError,), {}),
             ConfigEntryNotReady=type("ConfigEntryNotReady", (Exception,), {}),
-            ServiceValidationError=type("ServiceValidationError", (Exception,), {}),
+            ServiceValidationError=type("ServiceValidationError", (_TranslatedError,), {}),
         ),
         "homeassistant.helpers": helpers,
         "homeassistant.helpers.device_registry": device_registry,
@@ -253,7 +262,8 @@ def _ha_stubs() -> dict[str, types.ModuleType]:
                 )
             ),
             errors=SimpleNamespace(
-                UnexpectedResponseCodeError=_UnexpectedResponseCodeError
+                UnexpectedResponseCodeError=_UnexpectedResponseCodeError,
+                IncorrectResponseContentError=type("IncorrectResponseContentError", (Exception,), {}),
             ),
         ),
         "requests": _module("requests", exceptions=requests_exc),

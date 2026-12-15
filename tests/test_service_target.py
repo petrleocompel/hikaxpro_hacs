@@ -271,3 +271,19 @@ def test_unloading_one_entry_keeps_the_other_coordinator(success):
     _dispatch(hass, "bypass_zone", {"zone_id": 0, "config_entry_id": other.entry_id})
     second.async_bypass_zone.assert_awaited_once_with(0)
     assert not first.mock_calls
+
+
+@pytest.mark.parametrize(("configured", "data", "key"), [
+    ([], {}, "no_panel_configured"),
+    (["a", "b"], {}, "panel_target_required"),
+    (["a"], {"config_entry_id": ""}, "invalid_panel_target"),
+    (["a"], {"config_entry_id": "private-unknown-id"}, "unknown_panel_target"),
+    (["a"], {"config_entry_id": "a"}, "panel_not_loaded"),
+])
+def test_localized_target_errors(configured, data, key):
+    hass = _make_hass(configured, {})
+    with pytest.raises(ServiceValidationError) as error:
+        _dispatch(hass, "bypass_zone", {"zone_id": 0, **data})
+    assert error.value.translation_domain == DOMAIN
+    assert error.value.translation_key == key
+    assert "private-unknown-id" not in str(error.value)

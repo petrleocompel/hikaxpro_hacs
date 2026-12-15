@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import logging
-
 from homeassistant.components.alarm_control_panel import (
     AlarmControlPanelEntity,
     AlarmControlPanelEntityFeature,
@@ -20,8 +18,6 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import Arming, HikAxProDataUpdateCoordinator, SubSys
 from .const import ALLOW_SUBSYSTEMS, DATA_COORDINATOR, DOMAIN
-
-_LOGGER = logging.getLogger(__name__)
 
 
 def _check_code(coordinator: HikAxProDataUpdateCoordinator, code: str | None) -> None:
@@ -52,11 +48,26 @@ async def async_setup_entry(
         model=coordinator.device_model,
     )
     panels = [HikAxProPanel(coordinator)]
-    if bool(entry.data.get(ALLOW_SUBSYSTEMS, False)):
+    if entry.data.get(ALLOW_SUBSYSTEMS, False):
         panels.extend(
             HikAxProSubPanel(coordinator, sub_system)
             for sub_system in coordinator.sub_systems.values()
         )
+        known_areas = set(coordinator.sub_systems)
+
+        @callback
+        def discover_areas() -> None:
+            if not coordinator.last_update_success:
+                return
+            new_ids = coordinator.sub_systems.keys() - known_areas
+            if new_ids:
+                async_add_entities([
+                    HikAxProSubPanel(coordinator, coordinator.sub_systems[area_id])
+                    for area_id in sorted(new_ids)
+                ])
+                known_areas.update(new_ids)
+
+        entry.async_on_unload(coordinator.async_add_listener(discover_areas))
     async_add_entities(panels, False)
 
 
@@ -98,6 +109,10 @@ class HikAxProPanel(CoordinatorEntity, AlarmControlPanelEntity):
         """Return the name."""
         return self.coordinator.device_name
         # "HikvisionAxPro"
+
+    @property
+    def available(self) -> bool:
+        return self.coordinator.last_update_success and self.coordinator.state is not None
 
     @property
     def alarm_state(self):
@@ -166,8 +181,6 @@ class HikAxProSubPanel(CoordinatorEntity, AlarmControlPanelEntity):
         new_sys = self.coordinator.sub_systems.get(self.sys.id)
         if new_sys is not None:
             self.sys = new_sys
-        else:
-            logging.warning("Area %s was not found", self.sys.id)
         self.async_write_ha_state()
 
     _attr_supported_features = (
@@ -197,19 +210,24 @@ class HikAxProSubPanel(CoordinatorEntity, AlarmControlPanelEntity):
         # "HikvisionAxPro"
 
     @property
-    def alarm_state(self):
-        """Return the state of the device."""
-        if self.sys.alarm:
+    def available(self) -> bool:
+        return self.coordinator.last_update_success and self.alarm_state is not None
+
+    @property
+    def alarm_state(self) -> AlarmControlPanelState | None:
+        """Use the current snapshot. The saved area supplies stable identity only."""
+        area = self.coordinator.sub_systems.get(self.sys.id)
+        if area is None:
+            return None
+        if area.alarm:
             return AlarmControlPanelState.TRIGGERED
-        if self.sys.arming == Arming.AWAY:
-            return AlarmControlPanelState.ARMED_AWAY
-        if self.sys.arming == Arming.STAY:
-            return AlarmControlPanelState.ARMED_HOME
-        if self.sys.arming == Arming.VACATION:
-            return AlarmControlPanelState.ARMED_VACATION
-        if self.sys.arming == Arming.DISARM:
-            return AlarmControlPanelState.DISARMED
-        return None
+        return {
+            Arming.AWAY: AlarmControlPanelState.ARMED_AWAY,
+            Arming.STAY: AlarmControlPanelState.ARMED_HOME,
+            Arming.VACATION: AlarmControlPanelState.ARMED_VACATION,
+            Arming.ARMING: AlarmControlPanelState.ARMING,
+            Arming.DISARM: AlarmControlPanelState.DISARMED,
+        }.get(area.arming)
 
     @property
     def code_format(self) -> CodeFormat | None:

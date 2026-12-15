@@ -24,7 +24,7 @@
                     "auto_bypass_on_arm": "Offene Zonen vor dem Aktivieren automatisch überbrücken",
                     "code": "Code",
                     "scan_interval": "Scan-Intervall des Systems",
-                    "debug": "Debug-Ausgabe aktivieren"
+                    "debug": "Geräteanzahl bei jeder Aktualisierung protokollieren"
                 }
             }
         }
@@ -44,7 +44,7 @@
                     "auto_bypass_on_arm": "Offene Zonen vor dem Aktivieren automatisch überbrücken",
                     "code": "Code",
                     "scan_interval": "Scan-Intervall des Systems",
-                    "debug": "Debug-Ausgabe aktivieren"
+                    "debug": "Geräteanzahl bei jeder Aktualisierung protokollieren"
                 }
             }
         },
@@ -62,6 +62,24 @@
     "exceptions": {
         "invalid_code": {
             "message": "Der eingegebene Code ist ungültig"
+        },
+        "no_panel_configured": {
+            "message": "Es ist kein AX Pro-Panel konfiguriert."
+        },
+        "panel_target_required": {
+            "message": "Geben Sie config_entry_id an, wenn mehrere Panels konfiguriert sind."
+        },
+        "invalid_panel_target": {
+            "message": "Geben Sie eine nicht leere config_entry_id an."
+        },
+        "unknown_panel_target": {
+            "message": "Unbekannte config_entry_id für AX Pro."
+        },
+        "panel_not_loaded": {
+            "message": "Das ausgewählte AX Pro-Panel ist nicht geladen."
+        },
+        "registry_migration_failed": {
+            "message": "Die Migration der AX Pro-Entitätsregistrierung ist fehlgeschlagen. Prüfen Sie vor einem erneuten Versuch auf doppelte Entitäten und fehlende Geräteverknüpfungen."
         }
     }
 }

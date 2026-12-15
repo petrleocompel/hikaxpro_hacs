@@ -24,7 +24,7 @@
                     "auto_bypass_on_arm": "Pred vklopom samodejno premosti odprte cone",
                     "code": "Koda",
                     "scan_interval": "Interval preverjanja sistema",
-                    "debug": "Omogoči izpis za razhroščevanje"
+                    "debug": "Ob vsaki osvežitvi zabeleži število naprav"
                 }
             }
         }
@@ -44,7 +44,7 @@
                     "auto_bypass_on_arm": "Pred vklopom samodejno premosti odprte cone",
                     "code": "Koda",
                     "scan_interval": "Interval preverjanja sistema",
-                    "debug": "Omogoči izpis za razhroščevanje"
+                    "debug": "Ob vsaki osvežitvi zabeleži število naprav"
                 }
             }
         },
@@ -62,6 +62,24 @@
     "exceptions": {
         "invalid_code": {
             "message": "Vnesena koda ni veljavna"
+        },
+        "no_panel_configured": {
+            "message": "Noben panel AX Pro ni konfiguriran."
+        },
+        "panel_target_required": {
+            "message": "Če je konfiguriranih več panelov, navedite config_entry_id."
+        },
+        "invalid_panel_target": {
+            "message": "Navedite neprazen config_entry_id."
+        },
+        "unknown_panel_target": {
+            "message": "Neznan config_entry_id za AX Pro."
+        },
+        "panel_not_loaded": {
+            "message": "Izbrani panel AX Pro ni naložen."
+        },
+        "registry_migration_failed": {
+            "message": "Selitev registra entitet AX Pro ni uspela. Pred ponovnim poskusom preverite podvojene entitete in manjkajoče povezave naprav."
         }
     }
 }

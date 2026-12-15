@@ -24,7 +24,7 @@
                     "auto_bypass_on_arm": "Před zajištěním automaticky přemostit otevřené zóny",
                     "code": "Kód",
                     "scan_interval": "Aktualizační interval",
-                    "debug": "Zapnout ladicí výstup"
+                    "debug": "Zapisovat počty zařízení při každé aktualizaci"
                 }
             }
         }
@@ -44,7 +44,7 @@
                     "auto_bypass_on_arm": "Před zajištěním automaticky přemostit otevřené zóny",
                     "code": "Kód",
                     "scan_interval": "Aktualizační interval",
-                    "debug": "Zapnout ladicí výstup"
+                    "debug": "Zapisovat počty zařízení při každé aktualizaci"
                 }
             }
         },
@@ -62,6 +62,24 @@
     "exceptions": {
         "invalid_code": {
             "message": "Zadaný kód není platný"
+        },
+        "no_panel_configured": {
+            "message": "Není nastavena žádná ústředna AX Pro."
+        },
+        "panel_target_required": {
+            "message": "Při více ústřednách vyberte cílovou ústřednu pomocí config_entry_id."
+        },
+        "invalid_panel_target": {
+            "message": "Zadejte neprázdné config_entry_id."
+        },
+        "unknown_panel_target": {
+            "message": "Neznámé config_entry_id pro AX Pro."
+        },
+        "panel_not_loaded": {
+            "message": "Vybraná ústředna AX Pro není načtená."
+        },
+        "registry_migration_failed": {
+            "message": "Migrace registru entit AX Pro se nezdařila. Před opakováním zkontrolujte duplicitní entity a chybějící propojení zařízení."
         }
     }
 }

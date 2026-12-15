@@ -24,7 +24,7 @@
                     "auto_bypass_on_arm": "Auto-bypass open zones before arming",
                     "code": "Code",
                     "scan_interval": "Pull interval from system",
-                    "debug": "Enable debug output"
+                    "debug": "Log device counts on each refresh"
                 }
             }
         }
@@ -44,7 +44,7 @@
                     "auto_bypass_on_arm": "Auto-bypass open zones before arming",
                     "code": "Code",
                     "scan_interval": "Pull interval from system",
-                    "debug": "Enable debug output"
+                    "debug": "Log device counts on each refresh"
                 }
             }
         },
@@ -62,6 +62,24 @@
     "exceptions": {
         "invalid_code": {
             "message": "The entered code is not valid"
+        },
+        "no_panel_configured": {
+            "message": "No AX Pro panel is configured."
+        },
+        "panel_target_required": {
+            "message": "Specify config_entry_id when multiple panels are configured."
+        },
+        "invalid_panel_target": {
+            "message": "Provide a non-empty config_entry_id."
+        },
+        "unknown_panel_target": {
+            "message": "Unknown AX Pro config_entry_id."
+        },
+        "panel_not_loaded": {
+            "message": "The selected AX Pro panel is not loaded."
+        },
+        "registry_migration_failed": {
+            "message": "AX Pro entity registry migration failed. Check for duplicate entities and missing device links before retrying."
         }
     }
 }

@@ -1,0 +1,39 @@
+"""Small, allowlisted diagnostics computed from memory without I/O."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+
+from .const import DATA_COORDINATOR, DOMAIN
+
+
+async def async_get_config_entry_diagnostics(
+    hass: HomeAssistant, entry: ConfigEntry
+) -> dict[str, Any]:
+    """Report only the current entry's refresh health and inventory counts."""
+    coordinator = hass.data.get(DOMAIN, {}).get(entry.entry_id, {}).get(DATA_COORDINATOR)
+    report: dict[str, Any] = {
+        "schema_version": entry.version,
+        "coordinator_present": coordinator is not None,
+    }
+    if coordinator is None:
+        return report
+    report["last_update_success"] = coordinator.last_update_success
+    if not coordinator.last_update_success:
+        return report
+    # Never serialize a config entry, device model, response or exception.
+    report["counts"] = {
+        "areas": len(coordinator.sub_systems),
+        "zones": len(coordinator.zones) if coordinator.zones is not None else None,
+        "outputs": len(coordinator.relays_status),
+        "sirens": len(coordinator.sirens),
+        "keypads": len(coordinator.keypads),
+        "repeaters": len(coordinator.repeaters),
+        "extensions": len(coordinator.extensions),
+        "remotes": len(coordinator.remotes),
+        "hub_batteries": len(coordinator.hub_batteries),
+    }
+    return report

@@ -1,4 +1,5 @@
 """Config flow for hikvision_axpro integration."""
+from copy import copy
 import logging
 from typing import Any
 
@@ -41,48 +42,29 @@ STEP_USER_DATA_SCHEMA = vol.Schema(
         vol.Optional(ATTR_CODE_FORMAT, default="NUMBER"): vol.In(["TEXT", "NUMBER"]),
         vol.Optional(CONF_CODE, default=""): str,
         vol.Optional(USE_CODE_ARMING, default=False): bool,
-        vol.Required(CONF_SCAN_INTERVAL, default=SCAN_INTERVAL.total_seconds()): int,
+        vol.Required(
+            CONF_SCAN_INTERVAL, default=int(SCAN_INTERVAL.total_seconds())
+        ): vol.All(int, vol.Range(min=1)),
         vol.Optional(ALLOW_SUBSYSTEMS, default=False): bool,
         vol.Optional(AUTO_BYPASS_ON_ARM, default=False): bool,
     }
 )
 
 
-CONFIGURE_SCHEMA = vol.Schema(
-    {
-        vol.Required(CONF_HOST): str,
-        vol.Required(CONF_USERNAME): str,
-        vol.Required(CONF_PASSWORD): str,
-        vol.Required(CONF_ENABLED, default=False): bool,
-        vol.Optional(ATTR_CODE_FORMAT, default="NUMBER"): vol.In(["TEXT", "NUMBER"]),
-        vol.Optional(CONF_CODE, default=""): str,
-        vol.Optional(USE_CODE_ARMING, default=False): bool,
-        vol.Required(CONF_SCAN_INTERVAL, default=SCAN_INTERVAL.total_seconds()): int,
-        vol.Optional(ALLOW_SUBSYSTEMS, default=False): bool,
-        vol.Optional(AUTO_BYPASS_ON_ARM, default=False): bool,
-        vol.Optional(ENABLE_DEBUG_OUTPUT, default=False): bool,
-    }
+CONFIGURE_SCHEMA = STEP_USER_DATA_SCHEMA.extend(
+    {vol.Optional(ENABLE_DEBUG_OUTPUT, default=False): bool}
 )
 
 
-def schema_defaults(schema, dps_list=None, **defaults):
-    """Create a new schema with default values filled in."""
-    copy = schema.extend({})
-    for field, field_type in copy.schema.items():
-        if isinstance(field_type, vol.In):
-            value = None
-            for dps in dps_list or []:
-                if dps.startswith(f"{defaults.get(field)} "):
-                    value = dps
-                    break
-
-            if value in field_type.container:
-                field.default = vol.default_factory(value)
-                continue
-
+def _options_schema(defaults: dict[str, Any]) -> vol.Schema:
+    """Keep saved values local to this form, including on validation retries."""
+    fields = {}
+    for marker, validator in CONFIGURE_SCHEMA.schema.items():
+        field = copy(marker)
         if field.schema in defaults:
-            field.default = vol.default_factory(defaults[field])
-    return copy
+            field.default = vol.default_factory(defaults[field.schema])
+        fields[field] = validator
+    return vol.Schema(fields)
 
 
 class AxProHub:
@@ -122,15 +104,7 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
         ):
             raise InvalidCode
 
-
     hub = AxProHub(data[CONF_HOST], data[CONF_USERNAME], data[CONF_PASSWORD], hass)
-
-    if data.get(ENABLE_DEBUG_OUTPUT):
-        try:
-            hub.axpro.set_logging_level(logging.DEBUG)
-        except:
-            pass
-
 
     if not await hub.authenticate():
         raise InvalidAuth
@@ -169,7 +143,7 @@ class AxProConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         except InvalidCode:
             errors["base"] = "invalid_code"
         except Exception:  # pylint: disable=broad-except
-            _LOGGER.exception("Unexpected exception")
+            _LOGGER.error("Unable to validate AX Pro configuration")
             errors["base"] = "unknown"
         else:
             return self.async_create_entry(title=info["title"], data=user_input)
@@ -182,9 +156,6 @@ class AxProConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 class AxProOptionsFlowHandler(config_entries.OptionsFlow):
     """Handle options flow for AxPro integration."""
 
-    def __init__(self):
-        """Initialize AxPro options flow."""
-
     async def async_step_init(self, user_input=None):
         """Manage basic options."""
         defaults = self.config_entry.data.copy()
@@ -193,7 +164,7 @@ class AxProOptionsFlowHandler(config_entries.OptionsFlow):
         if user_input is None:
             return self.async_show_form(
                 step_id="init",
-                data_schema=schema_defaults(CONFIGURE_SCHEMA, **defaults),
+                data_schema=_options_schema(defaults),
             )
         errors = {}
 
@@ -208,7 +179,7 @@ class AxProOptionsFlowHandler(config_entries.OptionsFlow):
         except InvalidCode:
             errors["base"] = "invalid_code"
         except Exception:  # pylint: disable=broad-except
-            _LOGGER.exception("Unexpected exception")
+            _LOGGER.error("Unable to validate AX Pro configuration")
             errors["base"] = "unknown"
         else:
             self.hass.config_entries.async_update_entry(
@@ -217,14 +188,14 @@ class AxProOptionsFlowHandler(config_entries.OptionsFlow):
             )
             # Settings are read from entry.data at setup: reload to apply them.
             self.hass.config_entries.async_schedule_reload(self.config_entry.entry_id)
-            return self.async_create_entry(title=info["title"], data=user_input)
+            # The integration reads entry.data. Never duplicate secrets in options.
+            return self.async_create_entry(title=info["title"], data={})
 
         return self.async_show_form(
             step_id="init",
-            data_schema=schema_defaults(CONFIGURE_SCHEMA, None, **defaults),
+            data_schema=_options_schema(defaults),
             errors=errors
         )
-
 
 
 class CannotConnect(HomeAssistantError):

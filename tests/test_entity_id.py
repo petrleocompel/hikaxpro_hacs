@@ -2,62 +2,19 @@
 
 from __future__ import annotations
 
-import importlib.util
 import re
-import sys
-import types
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
+
+from .ha_platforms import load_platforms
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPONENT = ROOT / "custom_components" / "hikvision_axpro"
 
-
-def _install_ha_stubs() -> None:
-    """Minimal homeassistant stubs so entity_id can load without full HA."""
-    _ha = types.ModuleType("homeassistant")
-    _ha_config_entries = types.ModuleType("homeassistant.config_entries")
-    _ha_core = types.ModuleType("homeassistant.core")
-    _ha_helpers = types.ModuleType("homeassistant.helpers")
-    _ha_entity_registry = types.ModuleType("homeassistant.helpers.entity_registry")
-    _ha_util = types.ModuleType("homeassistant.util")
-
-    def _fake_slugify(text: str) -> str:
-        text = (text or "").lower()
-        text = re.sub(r"[^a-z0-9]+", "_", text)
-        return text.strip("_")
-
-    _ha_util.slugify = _fake_slugify
-    _ha_config_entries.ConfigEntry = object
-    _ha_core.HomeAssistant = object
-    _ha_entity_registry.async_get = MagicMock()
-    _ha_entity_registry.async_entries_for_config_entry = MagicMock(return_value=[])
-    _ha_helpers.entity_registry = _ha_entity_registry
-
-    sys.modules.setdefault("homeassistant", _ha)
-    sys.modules.setdefault("homeassistant.config_entries", _ha_config_entries)
-    sys.modules.setdefault("homeassistant.core", _ha_core)
-    sys.modules.setdefault("homeassistant.helpers", _ha_helpers)
-    sys.modules.setdefault(
-        "homeassistant.helpers.entity_registry", _ha_entity_registry
-    )
-    sys.modules.setdefault("homeassistant.util", _ha_util)
-
-
-def _load_module(name: str, path: Path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-_install_ha_stubs()
-entity_id = _load_module("hikvision_axpro_entity_id", COMPONENT / "entity_id.py")
-model = _load_module("hikvision_axpro_model", COMPONENT / "model.py")
+loaded = load_platforms()
+entity_id = loaded.coordinator.entity_id
+model = loaded.model
 
 build_entity_id = entity_id.build_entity_id
 has_invalid_object_id_chars = entity_id.has_invalid_object_id_chars

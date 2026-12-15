@@ -24,7 +24,7 @@
                     "auto_bypass_on_arm": "Exclure automatiquement les zones ouvertes avant d'armer",
                     "code": "Code",
                     "scan_interval": "Intervalle d'interrogation du système",
-                    "debug": "Activer la sortie de débogage"
+                    "debug": "Journaliser le nombre d’appareils à chaque actualisation"
                 }
             }
         }
@@ -44,7 +44,7 @@
                     "auto_bypass_on_arm": "Exclure automatiquement les zones ouvertes avant d'armer",
                     "code": "Code",
                     "scan_interval": "Intervalle d'interrogation du système",
-                    "debug": "Activer la sortie de débogage"
+                    "debug": "Journaliser le nombre d’appareils à chaque actualisation"
                 }
             }
         },
@@ -62,6 +62,24 @@
     "exceptions": {
         "invalid_code": {
             "message": "Le code saisi n'est pas valide"
+        },
+        "no_panel_configured": {
+            "message": "Aucun panneau AX Pro n'est configuré."
+        },
+        "panel_target_required": {
+            "message": "Spécifiez config_entry_id lorsque plusieurs panneaux sont configurés."
+        },
+        "invalid_panel_target": {
+            "message": "Fournissez un config_entry_id non vide."
+        },
+        "unknown_panel_target": {
+            "message": "Identifiant config_entry_id AX Pro inconnu."
+        },
+        "panel_not_loaded": {
+            "message": "Le panneau AX Pro sélectionné n'est pas chargé."
+        },
+        "registry_migration_failed": {
+            "message": "Échec de la migration du registre des entités AX Pro. Vérifiez la présence d'entités en double et de liens d'appareil manquants avant de réessayer."
         }
     }
 }

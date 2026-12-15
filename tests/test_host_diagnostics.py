@@ -139,7 +139,7 @@ class _AlarmControlPanelState(str):
 
 
 class _DataUpdateCoordinator:
-    def __init__(self, hass: Any, logger: Any, *, name: str, update_interval: Any) -> None:
+    def __init__(self, hass: Any, logger: Any, *, name: str, update_interval: Any, config_entry=None) -> None:
         self.hass = hass
         self.logger = logger
         self.name = name
@@ -209,7 +209,9 @@ def _ha_stubs() -> dict[str, types.ModuleType]:
         ),
     )
     requests_exc = _module(
-        "requests.exceptions", ConnectionError=type("ConnectionError", (OSError,), {})
+        "requests.exceptions",
+        ConnectionError=type("ConnectionError", (OSError,), {}),
+        Timeout=type("Timeout", (OSError,), {}),
     )
     return {
         "homeassistant": _module("homeassistant"),
@@ -271,7 +273,8 @@ def _ha_stubs() -> dict[str, types.ModuleType]:
                 )
             ),
             errors=SimpleNamespace(
-                UnexpectedResponseCodeError=_UnexpectedResponseCodeError
+                UnexpectedResponseCodeError=_UnexpectedResponseCodeError,
+                IncorrectResponseContentError=type("IncorrectResponseContentError", (Exception,), {}),
             ),
         ),
         "requests": _module("requests", exceptions=requests_exc),

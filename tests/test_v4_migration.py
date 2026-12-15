@@ -233,8 +233,10 @@ def test_saved_schema_with_old_rows_is_repaired_before_connection(env):
     assert registry.updates == ["binary_sensor.door"]
 
     registry.add("binary_sensor.duplicate", "Old-armed-0")
-    with pytest.raises(component.ConfigEntryError, match="Conflicting"):
+    with pytest.raises(component.ConfigEntryError) as error:
         asyncio.run(component.async_setup_entry(hass, entry))
+    assert error.value.translation_domain == DOMAIN
+    assert error.value.translation_key == "registry_migration_failed"
     assert registry.updates == ["binary_sensor.door"]
 
 

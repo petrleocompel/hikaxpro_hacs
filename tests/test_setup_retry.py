@@ -1,97 +1,88 @@
-"""Regression tests for transient connection errors during setup."""
+"""Setup error handling with the real HA exception classes and no I/O."""
 
-import ast
 import asyncio
-import contextlib
-from datetime import timedelta
-from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, patch
+from xml.parsers.expat import ExpatError
 
 import pytest
-from requests.exceptions import ConnectionError as RequestsConnectionError
+from requests.exceptions import ConnectionError as RequestsConnectionError, ReadTimeout
+
+from custom_components import hikvision_axpro as component
 
 
-def load_setup():
-    """Load the setup function without requiring a Home Assistant installation."""
-    source = Path(__file__).resolve().parents[1] / "custom_components/hikvision_axpro/__init__.py"
-    tree = ast.parse(source.read_text())
-    setup = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "async_setup_entry")
-    requests_import = next(n for n in tree.body if isinstance(n, ast.ImportFrom) and n.module == "requests.exceptions")
-    module = ast.Module(body=[ast.ImportFrom(module="__future__", names=[ast.alias(name="annotations")], level=0), requests_import, setup], type_ignores=[])
-    names = {
-        name: name for name in (
-            "CONF_HOST", "CONF_USERNAME", "CONF_PASSWORD", "CONF_ENABLED",
-            "ATTR_CODE_FORMAT", "CONF_CODE", "USE_CODE_ARMING", "ALLOW_SUBSYSTEMS",
-            "AUTO_BYPASS_ON_ARM", "CONF_SCAN_INTERVAL", "ENABLE_DEBUG_OUTPUT",
-        )
-    }
-    class ConfigEntryNotReady(Exception):
-        pass
-
-    names.update(
-        hikaxpro=SimpleNamespace(HikAxPro=MagicMock(), USER_LEVEL_ADMIN_OPERATOR=1),
-        SCAN_INTERVAL=timedelta(seconds=30), timeout=asyncio.timeout,
-        contextlib=contextlib,
-        ConfigEntryNotReady=ConfigEntryNotReady,
-        migrate_unique_ids=MagicMock(return_value=True),
-        HikAxProDataUpdateCoordinator=MagicMock(),
+@pytest.fixture
+def setup_env():
+    other = {component.DATA_COORDINATOR: object()}
+    hass = SimpleNamespace(
+        data={component.DOMAIN: {"other": other}},
+        async_add_executor_job=AsyncMock(),
+        config_entries=SimpleNamespace(async_forward_entry_setups=AsyncMock()),
     )
-    exec(compile(ast.fix_missing_locations(module), str(source), "exec"), names)
-    return names
+    entry = SimpleNamespace(entry_id="failing", data={key: "synthetic" for key in (
+        component.CONF_HOST, component.CONF_USERNAME, component.CONF_PASSWORD,
+        component.CONF_ENABLED, component.ATTR_CODE_FORMAT, component.CONF_CODE,
+        component.USE_CODE_ARMING,
+    )})
+    with (
+        patch.object(component, "migrate_unique_ids", return_value=True),
+        patch.object(component, "migrate_invalid_entity_ids"),
+        patch.object(component.hikaxpro, "HikAxPro"),
+        patch.object(component, "HikAxProDataUpdateCoordinator") as coordinator,
+    ):
+        yield hass, entry, coordinator
+    assert hass.data[component.DOMAIN] == {"other": other}
 
 
 @pytest.mark.parametrize("failure_step", [0, 1])
-def test_requests_connection_error_causes_setup_retry(failure_step):
-    names = load_setup()
-    failure = RequestsConnectionError("network unreachable")
+@pytest.mark.parametrize("error_type", [RequestsConnectionError, ReadTimeout, TimeoutError])
+def test_requests_connection_error_causes_setup_retry(setup_env, failure_step, error_type):
+    hass, entry, _ = setup_env
+    failure = error_type("network unreachable")
     results = ["mac", "initialized"]
     results[failure_step] = failure
-    hass = SimpleNamespace(async_add_executor_job=AsyncMock(side_effect=results))
-    entry = SimpleNamespace(data={key: "value" for key in (
-        "CONF_HOST", "CONF_USERNAME", "CONF_PASSWORD", "CONF_ENABLED",
-        "ATTR_CODE_FORMAT", "CONF_CODE", "USE_CODE_ARMING",
-    )})
-
-    with pytest.raises(names["ConfigEntryNotReady"]) as caught:
-        asyncio.run(names["async_setup_entry"](hass, entry))
+    hass.async_add_executor_job.side_effect = results
+    with pytest.raises(component.ConfigEntryNotReady) as caught:
+        asyncio.run(component.async_setup_entry(hass, entry))
     assert caught.value.__cause__ is failure
+    hass.config_entries.async_forward_entry_setups.assert_not_awaited()
+
+
+@pytest.mark.parametrize("failure_step", [0, 1])
+@pytest.mark.parametrize("error", [
+    AssertionError("private"), ExpatError("private"), KeyError("private"),
+    ValueError("private"), TypeError("private"),
+    component.hikaxpro.errors.UnexpectedResponseCodeError(503, "private"),
+    component.hikaxpro.errors.IncorrectResponseContentError(),
+])
+def test_bad_setup_response_is_retryable_and_sanitized(setup_env, failure_step, error):
+    hass, entry, _ = setup_env
+    results = ["mac", None]
+    results[failure_step] = error
+    hass.async_add_executor_job.side_effect = results
+    with pytest.raises(component.ConfigEntryNotReady, match="Invalid AX Pro setup response") as caught:
+        asyncio.run(component.async_setup_entry(hass, entry))
+    assert "private" not in str(caught.value)
+    assert caught.value.__suppress_context__
+    assert hass.async_add_executor_job.await_count == failure_step + 1
+    hass.config_entries.async_forward_entry_setups.assert_not_awaited()
 
 
 @pytest.mark.parametrize("mac", [None, "", "   "])
-def test_missing_panel_identity_retries_before_device_registration(mac):
-    names = load_setup()
-    hass = SimpleNamespace(async_add_executor_job=AsyncMock(return_value=mac))
-    entry = SimpleNamespace(data={key: "value" for key in (
-        "CONF_HOST", "CONF_USERNAME", "CONF_PASSWORD", "CONF_ENABLED",
-        "ATTR_CODE_FORMAT", "CONF_CODE", "USE_CODE_ARMING",
-    )})
-    with pytest.raises(names["ConfigEntryNotReady"], match="identity"):
-        asyncio.run(names["async_setup_entry"](hass, entry))
-    names["HikAxProDataUpdateCoordinator"].assert_not_called()
+def test_missing_panel_identity_retries_before_device_registration(setup_env, mac):
+    hass, entry, coordinator = setup_env
+    hass.async_add_executor_job.return_value = mac
+    with pytest.raises(component.ConfigEntryNotReady, match="identity"):
+        asyncio.run(component.async_setup_entry(hass, entry))
+    coordinator.assert_not_called()
     assert hass.async_add_executor_job.await_count == 1
 
 
 @pytest.mark.parametrize("failure", [RuntimeError("platform error"), asyncio.CancelledError()])
-def test_failed_forwarding_keeps_only_the_other_coordinator(failure):
-    names = load_setup()
-    names.update(
-        asyncio=asyncio, DOMAIN="test", DATA_COORDINATOR="coordinator", PLATFORMS=[],
-        migrate_invalid_entity_ids=MagicMock(),
-    )
-    other = {"coordinator": object()}
-    hass = SimpleNamespace(
-        data={"test": {"other": other}},
-        async_add_executor_job=AsyncMock(side_effect=["00:11:22:33:44:55", None]),
-        config_entries=SimpleNamespace(
-            async_forward_entry_setups=AsyncMock(side_effect=failure)
-        ),
-    )
-    entry = SimpleNamespace(entry_id="failing", data={key: "synthetic" for key in (
-        "CONF_HOST", "CONF_USERNAME", "CONF_PASSWORD", "CONF_ENABLED",
-        "ATTR_CODE_FORMAT", "CONF_CODE", "USE_CODE_ARMING",
-    )})
+def test_failed_forwarding_keeps_only_the_other_coordinator(setup_env, failure):
+    hass, entry, _ = setup_env
+    hass.async_add_executor_job.side_effect = ["00:11:22:33:44:55", None]
+    hass.config_entries.async_forward_entry_setups.side_effect = failure
     with pytest.raises(type(failure)):
-        asyncio.run(names["async_setup_entry"](hass, entry))
-    assert hass.data["test"] == {"other": other}
+        asyncio.run(component.async_setup_entry(hass, entry))
     hass.config_entries.async_forward_entry_setups.assert_awaited_once()
