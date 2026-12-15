@@ -104,6 +104,14 @@ reads. These are `subSystems`, `zones`, `exDevStatus`, `host`, `acPowerStatus`
 and `batteries`. Setup, authentication, retries and command refreshes are
 outside this count.
 
+In v4 Alpha 3, the [request-count tests](../tests/test_poll_sources.py)
+exercise the pinned client using fake transport responses. Platform setup
+reuses the initial snapshot. The [diagnostics comparison](V4.md#what-changes-in-400-alpha3)
+records agreement, disagreement, empty data or missing evidence on each
+successful refresh. Record these labels separately for each model during
+read-only verification. Check freshness over naturally occurring changes
+before choosing which status reads to remove.
+
 | Candidate | Evidence and decision |
 | --- | --- |
 | Peripherals | The two `ExDevStatus` summaries match the corresponding host sections. Compare values and freshness before using host data first. |
@@ -112,8 +120,7 @@ outside this count.
 | Zones | A's host copy omits `InputList[].pulseNum` and `timeout` on the glass-break device. Keep the direct read. |
 
 The candidate steady state is **three reads** for host, subsystems and zones
-when all required host sections are present and validated. Start with a
-request-count test for the existing path. Compare paired, sanitized samples
+when all required host sections are present and validated. Compare paired, sanitized samples
 before enabling reuse. Distinguish an empty list from a missing or malformed
 section. Fall back only for the affected section. Test incomplete host data,
 host failure, supported empty lists and recovery on the next refresh.

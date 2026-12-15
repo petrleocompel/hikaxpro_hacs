@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.0.0-alpha.3
+- **fix** — Show missing zone readings and unknown relay or siren switch states as unavailable. Keep valid zero and false readings and recover when data returns.
+- **feat** — Discover new zones, optional measurements, peripheral diagnostics and hub batteries during a successful refresh without reloading the entry.
+- **fix** — Use the initial coordinator snapshot across all five platforms without requesting another refresh during setup.
+- **feat** — Include a comparison of AC, hub battery and peripheral status sources in diagnostics. The integration keeps all six status reads and omits the compared values from the report.
+- **test** — Exercise two same-name panels in the HA state machine and run offline checks on Home Assistant 2025.12.5 and 2026.2.3.
+
 ## v4.0.0-alpha.2
 - **fix** — Show unavailable for missing area data and report arming transitions. Restore individual area entities after a successful refresh, including areas absent at startup.
 - **fix** — Allow Home Assistant to retry setup after malformed initial status data without exposing the response.

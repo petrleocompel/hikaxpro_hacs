@@ -46,6 +46,14 @@ diagnostic in triggers, conditions and templates. Use an explicit state
 check so that `unavailable` cannot be mistaken for either state. The alarm
 control panel, zone alarm and stay-away sensors keep their existing meanings.
 
+### Missing readings in the v4 preview
+
+Zone sensors and peripheral diagnostics can appear after startup on a
+successful refresh. A missing measurement or an unknown relay state can
+make the entity unavailable. In automations, check for the specific state
+you need. See the [v4 guide](docs/V4.md#what-changes-in-400-alpha3) for
+the diagnostic comparison of status sources.
+
 ### Remote batteries
 
 Each detected key fob gets a low-battery diagnostic from the regular
