@@ -68,7 +68,46 @@ fix preserves the fallback for existing consumers and separately tracks
 whether the mapping was reported and parsed. The follow-up review verified
 the fix and found no further issues in the scoped changes.
 
-Field verification remains open. After a separate deployment, compare
-Activity with naturally occurring changes on M2H and collect one diagnostic
-download per entry after several regular refreshes. The Alpha 4 exports
-cannot establish which AC source was missing or invalid.
+## Field verification on HA 2026.2.3
+
+The two Alpha 5 diagnostics cover the period since deployment of
+`6688bdd`. The inventory distinguishes M-WE (9 zones) from M2H-WE
+(20 zones and 2 outputs). Averages include accepted refreshes only.
+
+| Measurement | DS-PWA96-M-WE | DS-PWA96-M2H-WE |
+| --- | ---: | ---: |
+| Successful refreshes / attempts | 120 / 122 | 123 / 123 |
+| Mean refresh time | 173.97 ms | 178.01 ms |
+| Mean host read | 89.43 ms | 95.82 ms |
+| Mean standalone AC read | 9.45 ms | 9.14 ms |
+| Standalone AC request failures | 120 / 120 | 123 / 123 |
+| Valid host AC fields | 120 / 120 | 123 / 123 |
+| Peripheral list matches | 120 / 120 | 123 / 123 |
+| Hub battery list matches | 120 / 120 | 123 / 123 |
+
+Both latest refreshes succeeded with six logical reads. The two failed
+M-WE refreshes were separate from the optional AC failures. The HA log
+reported two status request failures. The recorder shows two periods of
+AC entity unavailability, each followed by a valid reading after 30.1 s.
+The failing section and cause are unknown.
+
+The standalone AC read failed in every accepted cycle while host fallback
+was available. The comparison therefore had no pair of AC readings to
+compare. The diagnostics cannot distinguish an HTTP error, a transport
+failure or unreadable JSON. They do not establish a 404 or a mains outage.
+
+All 13 M2H Activity entities shared their matching zone's device in HA.
+Their states agreed with all 13 paired zone statuses at inspection. The
+operator also reported that activity appeared consistent with normal use.
+Short transitions between polls remain unverified.
+
+### Next validation
+
+Test a host-first AC strategy offline, with a direct read only when the
+host field is absent or invalid. A boolean false is valid. Compare with
+the current direct-first behavior on other firmware before changing the
+default. Distinguish skipped reads from failed attempts in diagnostics.
+Skipping just the routine AC read would reduce six logical reads to five
+on the observed samples. Keep separate battery and peripheral reads until
+freshness is verified during changes. Repeated matches on their own do
+not demonstrate freshness.

@@ -140,18 +140,19 @@ could not be interpreted independently. The HA power entity may still
 have a valid reading through its usual fallback. The exports do not identify
 the missing source or the reason.
 
-The [Alpha 5 plan](ALPHA_5.md) keeps six reads and adds per-source AC
-diagnostics and cumulative comparison counts. Counts alone cannot show
-whether either source changed. Check agreement across naturally changing
-values on both models before considering a four-read path that reuses the
-host peripheral and battery lists. Retain the direct AC read and per-section
-fallback. Do not trigger extra requests to obtain samples.
+[Alpha 5 field results](ALPHA_5.md#field-verification-on-ha-202623) cover
+243 successful refreshes. The standalone AC read failed on every one,
+and the host supplied a valid field each time. First evaluate skipping
+the standalone AC read when that field is valid. Keep the existing six
+reads in Alpha 5. Verify freshness during naturally changing values before
+reusing the host peripheral and battery lists. Do not trigger extra
+requests to obtain samples.
 
 The operator explained the panel fault reports. Keep the aggregate count
 faithful to the panel. The count alone cannot identify individual causes.
 On M2H, the operator confirmed ordinary activity during observed
 `online` and `trigger` transitions on zones without a motion entity.
-Verify generic Activity against those transitions after upgrading. A polled
+All 13 generic Activity sensors matched their paired zone statuses. A polled
 snapshot can miss short transitions. The [fault evidence](ALPHA_5.md#what-the-supplied-files-establish)
 explains why a local activity reading cannot identify the cause of a host fault.
 
