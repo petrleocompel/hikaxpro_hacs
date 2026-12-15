@@ -32,6 +32,46 @@ async def _load(folder: Path):
     return hass, dr.async_get(hass), er.async_get(hass)
 
 
+def _legacy_rows(devices, registry, entries, domain):
+    """Representative 3.x devices. The two entries share display names and IDs."""
+    rows = []
+    for index, (entry, zone) in enumerate(entries):
+        prefix = f"Former-{index}"
+        mac = f"00:11:22:33:44:{55 + index}"
+        hub = devices.async_get_or_create(
+            config_entry_id=entry.entry_id, identifiers={(domain, mac)}
+        )
+        def child(kind, number):
+            return devices.async_get_or_create(
+                config_entry_id=entry.entry_id, via_device=(domain, mac),
+                identifiers={(domain, f"{entry.entry_id}-{kind}-{number}")},
+            )
+
+        remote = child("remote", 1)
+        cases = [
+            ("alarm_control_panel", mac, mac, hub),
+            ("alarm_control_panel", f"subsys-{mac}1", f"subsys-{mac}1", hub),
+            ("binary_sensor", f"{entry.entry_id}-remote-1-battery-low",
+             f"{entry.entry_id}-remote-1-battery-low", remote),
+            ("sensor", f"{prefix}-host-status", f"{entry.entry_id}-host-status", hub),
+            ("binary_sensor", f"{mac}-tamper-0", f"{entry.entry_id}-tamper-0", zone),
+            ("button", f"{prefix}-one-key-alarm", f"{entry.entry_id}-one-key-alarm", hub),
+        ]
+        if index:
+            cases.extend([
+                ("switch", f"{prefix}-relay-2", f"{entry.entry_id}-relay-2", child("relay", 2)),
+                ("sensor", f"{prefix}-repeater-1-battery",
+                 f"{entry.entry_id}-repeater-1-battery", child("repeater", 1)),
+            ])
+        for platform, legacy, migrated, device in cases:
+            row = registry.async_get_or_create(
+                platform, domain, legacy, config_entry=entry,
+                suggested_object_id=f"example_{len(rows)}", device_id=device.id,
+            )
+            rows.append((row, migrated, device.via_device_id))
+    return rows
+
+
 async def check(folder: Path, backup: Path):
     from homeassistant.config_entries import SOURCE_USER, ConfigEntry
     from homeassistant.helpers import entity_registry as er
@@ -85,6 +125,7 @@ async def check(folder: Path, backup: Path):
     assert registry.async_get(old.entity_id).unique_id == old.unique_id
     assert registry.async_get(hub_battery.entity_id).unique_id == hub_battery.unique_id
     registry.async_update_entity(orphan.entity_id, device_id=device.id)
+    examples = _legacy_rows(devices, registry, entries, DOMAIN)
     # Flush only this disposable instance, bypassing HA's delayed writes.
     for store in (hass.config_entries, devices, registry):
         await store._store.async_save(store._data_to_save())
@@ -119,13 +160,13 @@ async def check(folder: Path, backup: Path):
     assert len(set(seen.values())) == 2
     assert seen[first.entry_id] == old.entity_id
     assert registry.async_get(old.entity_id).disabled_by == er.RegistryEntryDisabler.USER
-    assert len(registry.entities) == 4
+    assert len(registry.entities) == 4 + len(examples)
     await hass.async_block_till_done()
     await hass.async_stop(force=True)
-    return old, first.entry_id
+    return old, first.entry_id, examples
 
 
-async def verify_saved(folder: Path, old, entry_id: str, *, upgraded: bool):
+async def verify_saved(folder: Path, old, entry_id: str, examples, *, upgraded: bool):
     hass, devices, registry = await _load(folder)
     entry = hass.config_entries.async_get_entry(entry_id)
     assert entry.version == (2 if upgraded else 1)
@@ -140,7 +181,14 @@ async def verify_saved(folder: Path, old, entry_id: str, *, upgraded: bool):
     prefix = entry_id if upgraded else "Office-hub"
     assert zone_battery.unique_id == f"{prefix}-battery-0"
     assert hub_battery.unique_id == f"{prefix}-hub-battery-0"
-    assert len(registry.entities) == (4 if upgraded else 3)
+    for original, migrated, via in examples:
+        row = registry.async_get(original.entity_id)
+        assert row.id == original.id and row.config_entry_id == original.config_entry_id
+        assert row.unique_id == (migrated if upgraded else original.unique_id)
+        assert row.device_id == original.device_id
+        assert devices.async_get(row.device_id).via_device_id == via
+        assert hass.config_entries.async_get_entry(row.config_entry_id).version == entry.version
+    assert len(registry.entities) == (4 if upgraded else 3) + len(examples)
     await hass.async_stop(force=True)
 
 
@@ -151,7 +199,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as root:
         folder, backup = Path(root) / "preview", Path(root) / "original"
         folder.mkdir()
-        old, entry_id = asyncio.run(check(folder, backup))
-        asyncio.run(verify_saved(folder, old, entry_id, upgraded=True))
-        asyncio.run(verify_saved(backup, old, entry_id, upgraded=False))
+        saved = asyncio.run(check(folder, backup))
+        asyncio.run(verify_saved(folder, *saved, upgraded=True))
+        asyncio.run(verify_saved(backup, *saved, upgraded=False))
     print("Registry migration, restart and backup checks passed on HA", version("homeassistant"))
