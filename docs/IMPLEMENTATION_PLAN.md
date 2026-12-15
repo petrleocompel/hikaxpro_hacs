@@ -140,21 +140,20 @@ could not be interpreted independently. The HA power entity may still
 have a valid reading through its usual fallback. The exports do not identify
 the missing source or the reason.
 
-Keep six reads in v4. For a future optimization, first distinguish missing
-and unrecognized AC data for each source using fixed labels. Count comparison
-outcomes across normal refreshes in memory, including changes in the readings,
-without retaining raw responses in diagnostics. Check agreement across
-naturally changing values on both models before considering a four-read path
-that reuses the host peripheral and battery lists. Retain the direct AC read
-and per-section fallback. Do not trigger extra requests to obtain samples.
+The [Alpha 5 plan](ALPHA_5.md) keeps six reads and adds per-source AC
+diagnostics and cumulative comparison counts. Counts alone cannot show
+whether either source changed. Check agreement across naturally changing
+values on both models before considering a four-read path that reuses the
+host peripheral and battery lists. Retain the direct AC read and per-section
+fallback. Do not trigger extra requests to obtain samples.
 
 The operator explained the panel fault reports. Keep the aggregate count
 faithful to the panel. The count alone cannot identify individual causes.
 On M2H, the operator confirmed ordinary activity during observed
 `online` and `trigger` transitions on zones without a motion entity.
-For a future binary sensor, verify the local channel mapping and label it
-as generic activity unless the detector type is known. A polled snapshot
-can miss short transitions.
+Verify generic Activity against those transitions after upgrading. A polled
+snapshot can miss short transitions. The [fault evidence](ALPHA_5.md#what-the-supplied-files-establish)
+explains why a local activity reading cannot identify the cause of a host fault.
 
 | Candidate | Evidence and decision |
 | --- | --- |
