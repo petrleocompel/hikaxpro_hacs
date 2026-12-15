@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.0.0-alpha.11
+- **feat** — Add [zone and area IDs, arming direction and mode](docs/ALPHA_11.md) to existing live events when confirmed by the message and panel inventory. Preserve both event types.
+- **feat** — Count matched and unresolved zones and recognized actions in anonymous diagnostics after duplicate filtering.
+
 ## v4.0.0-alpha.10
 - **feat** — Add opt-in [live events](docs/ALPHA_10.md) for each panel, with a Home Assistant event entity, exact-repeat suppression and connection diagnostics.
 - **feat** — Reopen healthy completed streams and slow down retries after failures. Keep manual tests available when live events are disabled.

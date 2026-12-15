@@ -18,6 +18,7 @@ import aiohttp
 import yarl
 
 from .stream_parser import (
+    CIDDetails,
     COUNT_KEYS,
     MAX_PARTS,
     MultipartStreamParser,
@@ -26,6 +27,7 @@ from .stream_parser import (
 
 __all__ = (
     "ALERT_STREAM_PATH",
+    "CIDDetails",
     "CONNECT_TIMEOUT_SECONDS",
     "COUNT_KEYS",
     "EXTENDED_DURATION_SECONDS",
@@ -238,7 +240,7 @@ async def observe_stream(
     *,
     extended: bool = False,
     on_message: Callable[[str, frozenset[str]], None] | None = None,
-    on_live: Callable[[str, bytes], None] | None = None,
+    on_live: Callable[[str, bytes, CIDDetails], None] | None = None,
     on_open: Callable[[], None] | None = None,
 ) -> str:
     """Perform one bounded, isolated alertStream observation and update counts."""

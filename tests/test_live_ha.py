@@ -11,7 +11,9 @@ from homeassistant.helpers import restore_state
 from homeassistant.helpers.entity_platform import EntityPlatform
 
 from custom_components import hikvision_axpro as integration
-from custom_components.hikvision_axpro import button, config_flow, diagnostics, event, sensor, stream_probe
+from custom_components.hikvision_axpro import (
+    alarm_control_panel, button, config_flow, diagnostics, event, sensor, stream_probe,
+)
 from custom_components.hikvision_axpro.const import (
     DATA_COORDINATOR, DATA_LIVE, DATA_LIVE_TASK, DATA_STREAM, DOMAIN, ENABLE_LIVE_EVENTS,
 )
@@ -49,7 +51,11 @@ async def _exercise(folder):
     async def forward(entry, domains):
         assert "event" in domains
         platforms[entry.entry_id] = []
-        for domain, module in (("sensor", sensor), ("button", button), ("event", event)):
+        # Register the parent device before the zones reference it via via_device.
+        for domain, module in (
+            ("alarm_control_panel", alarm_control_panel),
+            ("sensor", sensor), ("button", button), ("event", event),
+        ):
             platform = EntityPlatform(
                 hass=hass, logger=logging.getLogger(__name__), domain=domain,
                 platform_name=DOMAIN, platform=module, scan_interval=timedelta(seconds=30),
@@ -71,18 +77,44 @@ async def _exercise(folder):
         received.set()
         await proceed.wait()
 
-    def active(kind, zone):
+    def active(kind, zone, **extra):
         return _multipart_msg(json.dumps({
             "eventType": "cidEvent", "eventState": "active",
-            "CIDEvent": {"type": kind, "zone": zone, "name": "secret-payload"},
+            "CIDEvent": {"type": kind, "zone": zone, "name": "secret-payload", **extra},
         }).encode())
 
-    alarm = active("zoneAlarmTamper", 0)
+    # Deliberately overlapping area numbers and different zone inventories.
+    # An event on the first entry must never resolve using the peer's zones.
+    panels[0].zones = [{"Zone": {"id": 0, "name": "Synthetic", "status": "online"}}]
+    panels[1].zones = [{"Zone": {"id": 1, "name": "Peer", "status": "online"}}]
+    for panel in panels:
+        panel.areas = [{"SubSys": {"id": 1, "alarm": False, "arming": "away"}}]
+
+    # Sample the actual HA state between reads. No callback or parser mocks.
+    history = []
+
+    def next_chunk(payload):
+        def read():
+            history.append(dict(state(first, "event", "panel-event").attributes))
+            return payload
+        return read
+
+    alarm = active("zoneAlarmTamper", 0, system=1, code=1103)
     body = (
         _multipart_msg(b'{"eventType":"cidEvent","eventState":"inactive"}')
-        + active("armAndDisarm", 0) + alarm * 2 + active("zoneAlarmTamper", 1)
+        + active("armAndDisarm", 0, system=1, code=3401)
     )
-    response = _FakeResponse(chunks=[body[:32], body[32:], hold])
+    xml = (
+        b"<EventNotificationAlert><eventType>cidEvent</eventType><eventState>active</eventState>"
+        b"<cidEvent><type>armAndDisarm</type><code>1401</code><system>1</system></cidEvent>"
+        b"</EventNotificationAlert>"
+    )
+    response = _FakeResponse(chunks=[
+        body[:32], body[32:], next_chunk(alarm * 2),
+        next_chunk(_multipart_msg(xml, ctype="application/xml")),
+        next_chunk(active("armAndDisarm", 0, code=3401, standardCIDcode=1401)),
+        next_chunk(active("zoneAlarmTamper", 1, system=77)), hold,
+    ])
     panels[0]._cookie = "WebSession=secret-payload"
     panels[0].user_level = 1
     try:
@@ -111,14 +143,34 @@ async def _exercise(folder):
             assert coordinator.state == before
             current = state(first, "event", "panel-event")
             assert current.attributes["event_type"] == "zone_alarm_tamper"
-            assert current.attributes["sequence"] == 3
+            assert current.attributes["sequence"] == 5
+            details = {"zone_id", "area_id", "direction", "arming_mode"}
+            history.append(dict(current.attributes))
+            assert [a["sequence"] for a in history] == [1, 2, 3, 4, 5]
+            assert [a["event_type"] for a in history] == [
+                "arm_and_disarm", "zone_alarm_tamper", "arm_and_disarm",
+                "arm_and_disarm", "zone_alarm_tamper",
+            ]
+            assert [{k: a[k] for k in details & a.keys()} for a in history] == [
+                {"area_id": 1, "direction": "arm", "arming_mode": "away"},
+                {"area_id": 1, "zone_id": 0},
+                {"area_id": 1, "direction": "disarm"},
+                {}, {},
+            ]
+            assert "secret-payload" not in str(history)
+            assert all("code" not in item and "system" not in item for item in history)
             status = state(first, "sensor", "live-stream-status")
             assert status.state == "listening"
-            assert status.attributes["events"] == 3
+            assert status.attributes["events"] == 5
             assert status.attributes["duplicates"] == 1
             assert registry.async_get(current.entity_id).device_id == registry.async_get(status.entity_id).device_id
             report = await diagnostics.async_get_config_entry_diagnostics(hass, first)
             assert report["live_stream"]["last_event"] == "zone_alarm_tamper"
+            assert report["live_stream"]["detail_counts"] == {
+                "zone_matched": 1, "zone_unresolved": 1, "arm": 1,
+                "disarm": 1, "direction_unknown": 1,
+            }
+            assert not (set(report["live_stream"]) & details)
             assert "event_stream" not in report
             assert "secret-payload" not in json.dumps(report) + str(current) + str(status)
             assert "live_stream" not in await diagnostics.async_get_config_entry_diagnostics(hass, second)
@@ -171,7 +223,7 @@ def test_synthetic_five_minute_delivery_reopens_with_current_session():
     panel.user_level = 1
     live = live_stream.LiveStream(SimpleNamespace(last_update_success=True, axpro=panel))
     messages = []
-    live.listen_event(messages.append)
+    live.listen_event(lambda kind, details: messages.append(kind))
     clock = [0.0]
     inactive = _multipart_msg(b'{"eventType":"cidEvent","eventState":"inactive"}')
     arm = _multipart_msg(b'{"eventType":"cidEvent","eventState":"active","CIDEvent":{"type":"armAndDisarm"}}')

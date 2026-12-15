@@ -4,17 +4,21 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import contextmanager
+from dataclasses import dataclass
 import json
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
 import pytest
 
 from custom_components.hikvision_axpro import live_stream
+from custom_components.hikvision_axpro.event import HikPanelEvent
 from custom_components.hikvision_axpro.live_stream import (
     BACKOFF_SECONDS,
     COORDINATOR_PAUSE_SECONDS,
     DEDUP_WINDOW_SECONDS,
+    DETAIL_COUNT_KEYS,
     EVENT_ARM_AND_DISARM,
     EVENT_TYPES,
     EVENT_ZONE_ALARM_TAMPER,
@@ -25,6 +29,18 @@ from custom_components.hikvision_axpro.live_stream import (
     STATUSES,
 )
 from custom_components.hikvision_axpro.stream_probe import COUNT_KEYS, OUTCOMES
+
+
+@dataclass(frozen=True, slots=True)
+class _Details:
+    zone_id: Any = None
+    area_id: Any = None
+    direction: Any = None
+    arming_mode: Any = None
+
+
+def _zone_row(zone_id: Any, name: str = "Secret Zone Name") -> SimpleNamespace:
+    return SimpleNamespace(zone=SimpleNamespace(id=zone_id, name=name))
 
 
 class _StrictClient:
@@ -43,11 +59,24 @@ class _StrictClient:
 
 
 class _StrictCoordinator:
-    """Coordinator double allowing only reads of axpro and last_update_success."""
+    """Coordinator double allowing only reads of axpro, status and inventory."""
 
-    def __init__(self, *, last_update_success: bool = True) -> None:
+    def __init__(
+        self,
+        *,
+        last_update_success: bool = True,
+        zones: Any = None,
+        zone_status: Any = None,
+        sub_systems: Any = None,
+    ) -> None:
         object.__setattr__(self, "axpro", _StrictClient())
         object.__setattr__(self, "last_update_success", last_update_success)
+        if zones is not None:
+            object.__setattr__(self, "zones", zones)
+        if zone_status is not None:
+            object.__setattr__(self, "zone_status", zone_status)
+        if sub_systems is not None:
+            object.__setattr__(self, "sub_systems", sub_systems)
 
     def set_last_update_success(self, value: bool) -> None:
         object.__setattr__(self, "last_update_success", value)
@@ -149,6 +178,31 @@ def test_exports_initial_state_and_no_logging() -> None:
         "last_event": None,
         "last_outcome": None,
     }
+    assert DETAIL_COUNT_KEYS == (
+        "zone_matched",
+        "zone_unresolved",
+        "arm",
+        "disarm",
+        "direction_unknown",
+    )
+    counts = stream.detail_counts()
+    assert type(counts) is dict
+    assert counts == {
+        "zone_matched": 0,
+        "zone_unresolved": 0,
+        "arm": 0,
+        "disarm": 0,
+        "direction_unknown": 0,
+    }
+    counts["zone_matched"] = 99
+    counts["zone_id"] = 1
+    assert stream.detail_counts() == {
+        "zone_matched": 0,
+        "zone_unresolved": 0,
+        "arm": 0,
+        "disarm": 0,
+        "direction_unknown": 0,
+    }
 
 
 def test_transport_args_single_connection_and_no_heartbeat_notifications() -> None:
@@ -159,7 +213,7 @@ def test_transport_args_single_connection_and_no_heartbeat_notifications() -> No
         status_snaps: list[dict[str, Any]] = []
         events_seen: list[str] = []
         stream.listen(lambda: status_snaps.append(stream.snapshot()))
-        stream.listen_event(events_seen.append)
+        stream.listen_event(lambda event, details: events_seen.append(event))
 
         active_conns = 0
         max_active = 0
@@ -235,7 +289,7 @@ def test_live_events_publish_immediately_and_ignore_invalid_inputs() -> None:
 
         received: list[str] = []
         stat_updates: list[dict[str, Any]] = []
-        unsub_event = stream.listen_event(received.append)
+        unsub_event = stream.listen_event(lambda event, details: received.append(event))
         unsub_stat = stream.listen(lambda: stat_updates.append(stream.snapshot()))
 
         saved_callbacks: list[Any] = []
@@ -310,7 +364,7 @@ def test_dedup_within_250ms_of_first_per_connection_bounded_and_no_digest_retent
         stream = LiveStream(coord)
         published: list[str] = []
         stat_notifies = 0
-        stream.listen_event(published.append)
+        stream.listen_event(lambda event, details: published.append(event))
         stream.listen(lambda: None)
 
         def on_stat() -> None:
@@ -836,12 +890,12 @@ def test_listener_unsubscribing_peer_during_dispatch_is_safe() -> None:
         called: list[str] = []
         unsub_b: list[Any] = []
 
-        def listener_a(event: str) -> None:
+        def listener_a(event: str, details: dict[str, int | str]) -> None:
             called.append(f"a:{event}")
             if unsub_b:
                 unsub_b[0]()
 
-        def listener_b(event: str) -> None:
+        def listener_b(event: str, details: dict[str, int | str]) -> None:
             called.append(f"b:{event}")
 
         stream.listen_event(listener_a)
@@ -859,5 +913,360 @@ def test_listener_unsubscribing_peer_during_dispatch_is_safe() -> None:
         assert "a:zone_alarm_tamper" in called
         assert "a:arm_and_disarm" in called
         assert "b:arm_and_disarm" not in called
+
+    asyncio.run(scenario())
+
+
+def test_zone_and_area_resolution_honors_zero_rejects_duplicates_bools_and_offsets() -> None:
+    async def scenario() -> None:
+        clock = _FakeClock()
+        coord = _StrictCoordinator(
+            zones={
+                0: SimpleNamespace(id=0, name="Secret Zone Zero"),
+                1: SimpleNamespace(id=1, name="Secret Zone One"),
+                2: SimpleNamespace(id=2, name="Secret Dup Zone"),
+                3: SimpleNamespace(id=3, name="Secret Missing In List"),
+            },
+            zone_status=SimpleNamespace(
+                zone_list=[
+                    _zone_row(0, "Secret Zone Zero"),
+                    _zone_row(1, "Secret Zone One"),
+                    _zone_row(2, "Secret Dup A"),
+                    _zone_row(2, "Secret Dup B"),
+                ]
+            ),
+            sub_systems={
+                0: SimpleNamespace(id=0, name="Secret Area Zero"),
+                1: SimpleNamespace(id=1, name="Secret Area One"),
+            },
+        )
+        stream = LiveStream(coord)
+        delivered: list[tuple[str, dict[str, int | str]]] = []
+        stream.listen_event(lambda event, details: delivered.append((event, details)))
+
+        async def fake_observe(client, counts, *, extended, on_open, on_live):
+            on_open()
+            # Real int 0 for both zone_id and area_id; cross-category arm fields ignored.
+            on_live(
+                "cid_zone_alarm_tamper",
+                _digest(1),
+                _Details(zone_id=0, area_id=0, direction="arm", arming_mode="away"),
+            )
+            # Duplicate zone_id rows in zone_status.zone_list must be rejected; valid area_id kept.
+            on_live("cid_zone_alarm_tamper", _digest(2), _Details(zone_id=2, area_id=1))
+            # Present in coordinator.zones but absent from supplied zone_status.zone_list -> rejected.
+            on_live("cid_zone_alarm_tamper", _digest(3), _Details(zone_id=3, area_id=99))
+            # Unambiguous sibling zone still resolves even when another zone is duplicated.
+            on_live("cid_zone_alarm_tamper", _digest(4), _Details(zone_id=1, area_id=1))
+            # Reject bool, negative, str, float, missing.
+            on_live("cid_zone_alarm_tamper", _digest(5), _Details(zone_id=True, area_id=False))
+            on_live("cid_zone_alarm_tamper", _digest(6), _Details(zone_id=False, area_id=True))
+            on_live("cid_zone_alarm_tamper", _digest(7), _Details(zone_id=-1, area_id=-1))
+            on_live("cid_zone_alarm_tamper", _digest(8), _Details(zone_id="1", area_id="1"))
+            on_live("cid_zone_alarm_tamper", _digest(9), _Details(zone_id=1.0, area_id=1.0))
+            on_live("cid_zone_alarm_tamper", _digest(10), None)
+            # Duplicate within 250ms must not re-deliver or increment detail_counts.
+            on_live("cid_zone_alarm_tamper", _digest(1), _Details(zone_id=0, area_id=0))
+            on_live("cid_zone_alarm_tamper", _digest(2), _Details(zone_id=2, area_id=1))
+            return "auth_required"
+
+        with _patched_runtime(clock, fake_observe):
+            await stream.run()
+
+        assert delivered == [
+            (EVENT_ZONE_ALARM_TAMPER, {"area_id": 0, "zone_id": 0}),
+            (EVENT_ZONE_ALARM_TAMPER, {"area_id": 1}),
+            (EVENT_ZONE_ALARM_TAMPER, {}),
+            (EVENT_ZONE_ALARM_TAMPER, {"area_id": 1, "zone_id": 1}),
+            (EVENT_ZONE_ALARM_TAMPER, {}),
+            (EVENT_ZONE_ALARM_TAMPER, {}),
+            (EVENT_ZONE_ALARM_TAMPER, {}),
+            (EVENT_ZONE_ALARM_TAMPER, {}),
+            (EVENT_ZONE_ALARM_TAMPER, {}),
+            (EVENT_ZONE_ALARM_TAMPER, {}),
+        ]
+        # Verify exact int keys and no bool values slipped in.
+        assert type(delivered[0][1]["zone_id"]) is int
+        assert type(delivered[0][1]["area_id"]) is int
+        assert stream.snapshot()["events"] == 10
+        assert stream.snapshot()["duplicates"] == 2
+        assert stream.detail_counts() == {
+            "zone_matched": 2,
+            "zone_unresolved": 8,
+            "arm": 0,
+            "disarm": 0,
+            "direction_unknown": 0,
+        }
+        assert "Secret" not in json.dumps(delivered)
+        assert "Secret" not in json.dumps(stream.detail_counts())
+        assert "Secret" not in repr(vars(stream))
+
+    asyncio.run(scenario())
+
+
+def test_zone_matching_without_zone_status_and_bool_inventory_keys_rejected() -> None:
+    async def scenario() -> None:
+        clock = _FakeClock()
+        # No zone_status supplied; bool keys in inventory must never match ints 0 or 1.
+        coord = _StrictCoordinator(
+            zones={True: object(), False: object(), 5: object()},
+            sub_systems={True: object(), False: object(), 2: object()},
+        )
+        stream = LiveStream(coord)
+        delivered: list[tuple[str, dict[str, int | str]]] = []
+        stream.listen_event(lambda event, details: delivered.append((event, details)))
+
+        async def fake_observe(client, counts, *, extended, on_open, on_live):
+            on_open()
+            # Never offset: zone 4 or 6 must not match 5; bool keys must not match 0 or 1.
+            on_live("cid_zone_alarm_tamper", _digest(1), _Details(zone_id=1, area_id=1))
+            on_live("cid_zone_alarm_tamper", _digest(2), _Details(zone_id=0, area_id=0))
+            on_live("cid_zone_alarm_tamper", _digest(3), _Details(zone_id=4, area_id=3))
+            on_live("cid_zone_alarm_tamper", _digest(4), _Details(zone_id=5, area_id=2))
+            return "auth_required"
+
+        with _patched_runtime(clock, fake_observe):
+            await stream.run()
+
+        assert delivered == [
+            (EVENT_ZONE_ALARM_TAMPER, {}),
+            (EVENT_ZONE_ALARM_TAMPER, {}),
+            (EVENT_ZONE_ALARM_TAMPER, {}),
+            (EVENT_ZONE_ALARM_TAMPER, {"area_id": 2, "zone_id": 5}),
+        ]
+        assert stream.detail_counts() == {
+            "zone_matched": 1,
+            "zone_unresolved": 3,
+            "arm": 0,
+            "disarm": 0,
+            "direction_unknown": 0,
+        }
+
+    asyncio.run(scenario())
+
+
+def test_arm_and_disarm_details_counts_and_unhealthy_inventory_gate() -> None:
+    async def scenario() -> None:
+        clock = _FakeClock()
+        coord = _StrictCoordinator(
+            zones={1: SimpleNamespace(id=1, name="Secret Zone")},
+            zone_status=SimpleNamespace(zone_list=[_zone_row(1)]),
+            sub_systems={0: SimpleNamespace(id=0), 1: SimpleNamespace(id=1)},
+        )
+        stream = LiveStream(coord)
+        delivered: list[tuple[str, dict[str, int | str]]] = []
+
+        # Mutating details in one listener must not affect another listener.
+        def mutating_listener(event: str, details: dict[str, int | str]) -> None:
+            details["mutated"] = "bad"
+
+        stream.listen_event(mutating_listener)
+        stream.listen_event(lambda event, details: delivered.append((event, details)))
+
+        async def fake_observe(client, counts, *, extended, on_open, on_live):
+            on_open()
+            # zone_id must never appear on arm_and_disarm even when present in inventory.
+            on_live(
+                "cid_arm_and_disarm",
+                _digest(1),
+                _Details(zone_id=1, area_id=1, direction="arm", arming_mode="away"),
+            )
+            on_live(
+                "cid_arm_and_disarm",
+                _digest(2),
+                _Details(area_id=0, direction="arm", arming_mode="stay"),
+            )
+            on_live(
+                "cid_arm_and_disarm",
+                _digest(3),
+                _Details(direction="arm", arming_mode="automatic"),
+            )
+            on_live(
+                "cid_arm_and_disarm",
+                _digest(4),
+                _Details(direction="arm", arming_mode="invalid_mode"),
+            )
+            # Disarm with no mode and automatic disarm (CID 1403) both preserve valid fields.
+            on_live(
+                "cid_arm_and_disarm",
+                _digest(5),
+                _Details(area_id=1, direction="disarm", arming_mode=None),
+            )
+            on_live(
+                "cid_arm_and_disarm",
+                _digest(10),
+                _Details(area_id=1, direction="disarm", arming_mode="automatic"),
+            )
+            # Unknown / invalid direction must drop arming_mode and count direction_unknown.
+            on_live(
+                "cid_arm_and_disarm",
+                _digest(6),
+                _Details(area_id=1, direction=None, arming_mode="away"),
+            )
+            on_live(
+                "cid_arm_and_disarm",
+                _digest(7),
+                _Details(direction="armed", arming_mode="stay"),
+            )
+            # Mid-stream polling failure disables inventory lookups while keeping direction/mode.
+            coord.set_last_update_success(False)
+            on_live(
+                "cid_zone_alarm_tamper",
+                _digest(8),
+                _Details(zone_id=1, area_id=1),
+            )
+            on_live(
+                "cid_arm_and_disarm",
+                _digest(9),
+                _Details(area_id=1, direction="arm", arming_mode="stay"),
+            )
+            # Duplicates suppressed after dedup must not affect detail_counts.
+            on_live(
+                "cid_arm_and_disarm",
+                _digest(9),
+                _Details(area_id=1, direction="arm", arming_mode="stay"),
+            )
+            return "auth_required"
+
+        with _patched_runtime(clock, fake_observe):
+            await stream.run()
+
+        assert delivered == [
+            (EVENT_ARM_AND_DISARM, {"area_id": 1, "direction": "arm", "arming_mode": "away"}),
+            (EVENT_ARM_AND_DISARM, {"area_id": 0, "direction": "arm", "arming_mode": "stay"}),
+            (EVENT_ARM_AND_DISARM, {"direction": "arm", "arming_mode": "automatic"}),
+            (EVENT_ARM_AND_DISARM, {"direction": "arm"}),
+            (EVENT_ARM_AND_DISARM, {"area_id": 1, "direction": "disarm"}),
+            (EVENT_ARM_AND_DISARM, {"area_id": 1, "direction": "disarm", "arming_mode": "automatic"}),
+            (EVENT_ARM_AND_DISARM, {"area_id": 1}),
+            (EVENT_ARM_AND_DISARM, {}),
+            (EVENT_ZONE_ALARM_TAMPER, {}),
+            (EVENT_ARM_AND_DISARM, {"direction": "arm", "arming_mode": "stay"}),
+        ]
+        assert stream.detail_counts() == {
+            "zone_matched": 0,
+            "zone_unresolved": 1,
+            "arm": 5,
+            "disarm": 2,
+            "direction_unknown": 2,
+        }
+        # snapshot() must remain unchanged with its exact original keys.
+        assert set(stream.snapshot()) == {
+            "status",
+            "connections",
+            "reconnects",
+            "failures",
+            "duplicates",
+            "events",
+            "last_event",
+            "last_outcome",
+        }
+
+    asyncio.run(scenario())
+
+
+def test_panel_event_entity_delivers_metadata_without_stale_fields() -> None:
+    async def scenario() -> None:
+        clock = _FakeClock()
+        coord = _StrictCoordinator(
+            zones={0: SimpleNamespace(id=0, name="Secret Zone 0")},
+            zone_status=SimpleNamespace(zone_list=[_zone_row(0, "Secret Zone 0")]),
+            sub_systems={1: SimpleNamespace(id=1, name="Secret Area 1")},
+        )
+        object.__setattr__(coord, "device_name", "AX Pro")
+        object.__setattr__(coord, "mac", "00:11:22:33:44:55")
+
+        stream = LiveStream(coord)
+        entity = HikPanelEvent(coord, "entry-1", stream)
+        assert entity.unique_id == "entry-1-panel-event"
+        assert entity.entity_id == "event.ax_pro_panel_event"
+        assert entity.event_types == ["zone_alarm_tamper", "arm_and_disarm"]
+
+        history: list[tuple[str | None, dict[str, Any]]] = []
+        entity.async_write_ha_state = lambda: history.append(  # type: ignore[method-assign]
+            (entity.state, dict(entity.state_attributes))
+        )
+        unsub = stream.listen_event(entity._receive)
+
+        async def fake_observe(client, counts, *, extended, on_open, on_live):
+            on_open()
+            on_live(
+                "cid_arm_and_disarm",
+                _digest(1),
+                _Details(zone_id=0, area_id=1, direction="arm", arming_mode="away"),
+            )
+            on_live(
+                "cid_zone_alarm_tamper",
+                _digest(2),
+                _Details(zone_id=0, area_id=1),
+            )
+            # Duplicate suppressed -> no state write or sequence advance.
+            on_live(
+                "cid_zone_alarm_tamper",
+                _digest(2),
+                _Details(zone_id=0, area_id=1),
+            )
+            on_live(
+                "cid_arm_and_disarm",
+                _digest(3),
+                _Details(area_id=1, direction="disarm"),
+            )
+            on_live("cid_arm_and_disarm", _digest(4), _Details())
+            on_live("cid_zone_alarm_tamper", _digest(5), _Details(zone_id=99, area_id=99))
+            return "auth_required"
+
+        try:
+            with _patched_runtime(clock, fake_observe):
+                await stream.run()
+        finally:
+            unsub()
+
+        assert len(history) == 5
+        assert all(isinstance(ts, str) and ts for ts, _ in history)
+        assert [attrs for _, attrs in history] == [
+            {
+                "event_type": "arm_and_disarm",
+                "sequence": 1,
+                "area_id": 1,
+                "direction": "arm",
+                "arming_mode": "away",
+            },
+            {
+                "event_type": "zone_alarm_tamper",
+                "sequence": 2,
+                "area_id": 1,
+                "zone_id": 0,
+            },
+            {
+                "event_type": "arm_and_disarm",
+                "sequence": 3,
+                "area_id": 1,
+                "direction": "disarm",
+            },
+            {
+                "event_type": "arm_and_disarm",
+                "sequence": 4,
+            },
+            {
+                "event_type": "zone_alarm_tamper",
+                "sequence": 5,
+            },
+        ]
+
+        # Direct _receive call filters invalid/cross-category keys and protects sequence.
+        entity._receive(
+            EVENT_ZONE_ALARM_TAMPER,
+            {
+                "sequence": 999,
+                "zone_id": True,  # type: ignore[dict-item]
+                "area_id": -1,
+                "direction": "arm",
+                "arming_mode": "away",
+                "name": "Secret",
+            },
+        )
+        assert history[-1][1] == {"event_type": "zone_alarm_tamper", "sequence": 6}
+        entity._receive(EVENT_ARM_AND_DISARM)
+        assert history[-1][1] == {"event_type": "arm_and_disarm", "sequence": 7}
 
     asyncio.run(scenario())

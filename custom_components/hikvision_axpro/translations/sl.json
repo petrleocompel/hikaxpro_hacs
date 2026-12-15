@@ -66,6 +66,30 @@
             "panel_event": {
                 "name": "Dogodki centrale",
                 "state_attributes": {
+                    "zone_id": {
+                        "name": "Številka cone"
+                    },
+                    "area_id": {
+                        "name": "Številka območja"
+                    },
+                    "direction": {
+                        "name": "Dejanje",
+                        "state": {
+                            "arm": "Vklop varovanja",
+                            "disarm": "Izklop varovanja"
+                        }
+                    },
+                    "arming_mode": {
+                        "name": "Način",
+                        "state": {
+                            "away": "Odsotnost",
+                            "stay": "Doma",
+                            "automatic": "Samodejno"
+                        }
+                    },
+                    "sequence": {
+                        "name": "Zaporedje"
+                    },
                     "event_type": {
                         "state": {
                             "zone_alarm_tamper": "Alarm območja ali sabotaža",

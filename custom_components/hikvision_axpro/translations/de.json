@@ -66,6 +66,30 @@
             "panel_event": {
                 "name": "Ereignisse der Zentrale",
                 "state_attributes": {
+                    "zone_id": {
+                        "name": "Zonennummer"
+                    },
+                    "area_id": {
+                        "name": "Bereichsnummer"
+                    },
+                    "direction": {
+                        "name": "Aktion",
+                        "state": {
+                            "arm": "Scharfschaltung",
+                            "disarm": "Unscharfschaltung"
+                        }
+                    },
+                    "arming_mode": {
+                        "name": "Modus",
+                        "state": {
+                            "away": "Abwesend",
+                            "stay": "Anwesend",
+                            "automatic": "Automatisch"
+                        }
+                    },
+                    "sequence": {
+                        "name": "Ereignisnummer"
+                    },
                     "event_type": {
                         "state": {
                             "zone_alarm_tamper": "Zonenalarm oder Sabotage",

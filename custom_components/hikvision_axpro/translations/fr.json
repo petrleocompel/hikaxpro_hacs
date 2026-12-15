@@ -66,6 +66,30 @@
             "panel_event": {
                 "name": "Événements de la centrale",
                 "state_attributes": {
+                    "zone_id": {
+                        "name": "Numéro de zone"
+                    },
+                    "area_id": {
+                        "name": "Numéro de secteur"
+                    },
+                    "direction": {
+                        "name": "Action",
+                        "state": {
+                            "arm": "Armement",
+                            "disarm": "Désarmement"
+                        }
+                    },
+                    "arming_mode": {
+                        "name": "Mode",
+                        "state": {
+                            "away": "Total",
+                            "stay": "Partiel",
+                            "automatic": "Automatique"
+                        }
+                    },
+                    "sequence": {
+                        "name": "Séquence"
+                    },
                     "event_type": {
                         "state": {
                             "zone_alarm_tamper": "Alarme de zone ou sabotage",

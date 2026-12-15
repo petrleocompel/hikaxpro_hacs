@@ -149,6 +149,11 @@ the alarm state. Events can be missed while disconnected. Use this experimental
 feature on a trusted local network as it uses the panel's HTTP session.
 See [live events](docs/ALPHA_10.md) for limitations and recovery.
 
+When available, the event also includes the matching `zone_id` and
+`area_id`, or the arming `direction` (`arm` or `disarm`) and `arming_mode`.
+Use the [event attributes guide](docs/ALPHA_11.md) for examples, unknown
+values and the privacy implications of HA history.
+
 ### Optional event stream test
 
 With live events off, the manual tests remain available.

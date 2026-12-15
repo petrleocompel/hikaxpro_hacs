@@ -9,16 +9,18 @@ from __future__ import annotations
 
 import asyncio
 from asyncio import sleep
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from time import monotonic
 from typing import Any, Final
 
+from .cid_details import CID_ARMING_MODES, CID_DIRECTIONS, CIDDetails
 from .stream_probe import COUNT_KEYS, OUTCOMES, observe_stream
 
 __all__ = (
     "BACKOFF_SECONDS",
     "COORDINATOR_PAUSE_SECONDS",
     "DEDUP_WINDOW_SECONDS",
+    "DETAIL_COUNT_KEYS",
     "EVENT_ARM_AND_DISARM",
     "EVENT_TYPES",
     "EVENT_ZONE_ALARM_TAMPER",
@@ -58,6 +60,13 @@ EVENT_TYPES: Final[tuple[str, ...]] = (
     EVENT_ARM_AND_DISARM,
 )
 
+DETAIL_COUNT_KEYS: Final[tuple[str, ...]] = (
+    "zone_matched",
+    "zone_unresolved",
+    "arm",
+    "disarm",
+    "direction_unknown",
+)
 _LIVE_EVENT_MAP: Final[dict[str, str]] = {
     "cid_zone_alarm_tamper": EVENT_ZONE_ALARM_TAMPER,
     "cid_arm_and_disarm": EVENT_ARM_AND_DISARM,
@@ -92,6 +101,46 @@ def _has_useful_traffic(counts: dict[str, int], saw_live: bool) -> bool:
     )
 
 
+def _exact_non_negative_int(value: Any) -> int | None:
+    """Return value when it is an exact non-negative int (including 0, never bool)."""
+    return value if type(value) is int and value >= 0 else None
+
+
+def _contains_exact_int_key(mapping: Any, target: int) -> bool:
+    """Return whether mapping contains target as an exact int key (never bool)."""
+    if not isinstance(mapping, Mapping):
+        return False
+    return any(type(key) is int and key == target for key in mapping)
+
+
+def _has_unambiguous_zone(coordinator: Any, zone_id: int) -> bool:
+    """Return True when zone_id exists unambiguously in coordinator zone inventory."""
+    if not _contains_exact_int_key(getattr(coordinator, "zones", None), zone_id):
+        return False
+    zone_status = getattr(coordinator, "zone_status", None)
+    if zone_status is None:
+        return True
+    zone_list = getattr(zone_status, "zone_list", None)
+    if zone_list is None:
+        return True
+    if not isinstance(zone_list, Sequence) or isinstance(zone_list, (str, bytes, bytearray)):
+        return False
+    matches = 0
+    for row in zone_list:
+        zone = getattr(row, "zone", None)
+        row_id = getattr(zone, "id", None)
+        if type(row_id) is int and row_id == zone_id:
+            matches += 1
+            if matches > 1:
+                return False
+    return matches == 1
+
+
+def _has_area(coordinator: Any, area_id: int) -> bool:
+    """Return True when area_id exists as an exact int key in coordinator.sub_systems."""
+    return _contains_exact_int_key(getattr(coordinator, "sub_systems", None), area_id)
+
+
 class LiveStream:
     """Manage one continuous read-only alertStream loop for a coordinator."""
 
@@ -108,8 +157,9 @@ class LiveStream:
         self._events: int = 0
         self._last_event: str | None = None
         self._last_outcome: str | None = None
+        self._detail_counts: dict[str, int] = dict.fromkeys(DETAIL_COUNT_KEYS, 0)
         self._listeners: set[Callable[[], None]] = set()
-        self._event_listeners: set[Callable[[str], None]] = set()
+        self._event_listeners: set[Callable[[str, dict[str, int | str]], None]] = set()
         self._running: bool = False
 
     @property
@@ -122,8 +172,10 @@ class LiveStream:
         self._listeners.add(callback)
         return lambda: self._listeners.discard(callback)
 
-    def listen_event(self, callback: Callable[[str], None]) -> Callable[[], None]:
-        """Subscribe to published active event names."""
+    def listen_event(
+        self, callback: Callable[[str, dict[str, int | str]], None]
+    ) -> Callable[[], None]:
+        """Subscribe to published active events and validated metadata."""
         self._event_listeners.add(callback)
         return lambda: self._event_listeners.discard(callback)
 
@@ -140,15 +192,54 @@ class LiveStream:
             "last_outcome": self._last_outcome,
         }
 
+    def detail_counts(self) -> dict[str, int]:
+        """Return a fresh plain dictionary of anonymous post-dedup detail counts."""
+        return dict(self._detail_counts)
+
+    def _resolve_details(
+        self, event: str, details: CIDDetails | None
+    ) -> dict[str, int | str]:
+        """Validate event metadata against current inventory and update detail counts."""
+        resolved: dict[str, int | str] = {}
+        inventory_ready = getattr(self._coordinator, "last_update_success", False) is True
+
+        raw_area_id = _exact_non_negative_int(getattr(details, "area_id", None))
+        if inventory_ready and raw_area_id is not None and _has_area(self._coordinator, raw_area_id):
+            resolved["area_id"] = raw_area_id
+
+        if event == EVENT_ZONE_ALARM_TAMPER:
+            raw_zone_id = _exact_non_negative_int(getattr(details, "zone_id", None))
+            if (
+                inventory_ready
+                and raw_zone_id is not None
+                and _has_unambiguous_zone(self._coordinator, raw_zone_id)
+            ):
+                resolved["zone_id"] = raw_zone_id
+                self._detail_counts["zone_matched"] += 1
+            else:
+                self._detail_counts["zone_unresolved"] += 1
+        elif event == EVENT_ARM_AND_DISARM:
+            raw_direction = getattr(details, "direction", None)
+            if type(raw_direction) is str and raw_direction in CID_DIRECTIONS:
+                resolved["direction"] = raw_direction
+                self._detail_counts[raw_direction] += 1
+                raw_mode = getattr(details, "arming_mode", None)
+                if type(raw_mode) is str and raw_mode in CID_ARMING_MODES:
+                    resolved["arming_mode"] = raw_mode
+            else:
+                self._detail_counts["direction_unknown"] += 1
+
+        return resolved
+
     def _notify_listeners(self) -> None:
         for listener in tuple(self._listeners):
             if listener in self._listeners:
                 listener()
 
-    def _notify_event_listeners(self, event: str) -> None:
+    def _notify_event_listeners(self, event: str, details: dict[str, int | str]) -> None:
         for listener in tuple(self._event_listeners):
             if listener in self._event_listeners:
-                listener(event)
+                listener(event, dict(details))
 
     def _set_status(self, status: str) -> None:
         if self._status != status:
@@ -176,7 +267,9 @@ class LiveStream:
             self._status = STATUS_LISTENING
             self._notify_listeners()
 
-        def on_live(key: str, digest: bytes) -> None:
+        def on_live(
+            key: str, digest: bytes, details: CIDDetails | None = None
+        ) -> None:
             nonlocal saw_live
             if not active:
                 return
@@ -207,9 +300,10 @@ class LiveStream:
                 del dedup[next(iter(dedup))]
             dedup[cache_key] = now
 
+            resolved = self._resolve_details(event, details)
             self._events += 1
             self._last_event = event
-            self._notify_event_listeners(event)
+            self._notify_event_listeners(event, resolved)
             self._notify_listeners()
 
         try:

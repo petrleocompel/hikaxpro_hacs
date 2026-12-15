@@ -16,9 +16,10 @@ from multidict import CIMultiDict
 import pytest
 import yarl
 
-from custom_components.hikvision_axpro import stream_parser, stream_probe
+from custom_components.hikvision_axpro import cid_details, stream_parser, stream_probe
 from custom_components.hikvision_axpro.stream_probe import (
     ALERT_STREAM_PATH,
+    CIDDetails,
     COUNT_KEYS,
     OUTCOMES,
     observe_stream,
@@ -183,6 +184,8 @@ def test_public_exports_and_no_logging_imports() -> None:
         "invalid",
         "connection_error",
     }
+    assert CIDDetails is stream_parser.CIDDetails
+    assert "logging" not in vars(cid_details)
     assert "logging" not in vars(stream_probe)
     assert "logging" not in vars(stream_parser)
 
@@ -807,7 +810,7 @@ def test_observe_stream_on_open_and_on_live_wiring_order_and_digests(
     ).encode()
 
     events: list[str] = []
-    live: list[tuple[str, bytes]] = []
+    live: list[tuple[str, bytes, CIDDetails]] = []
     messages: list[str] = []
 
     def first_chunk() -> bytes:
@@ -834,7 +837,10 @@ def test_observe_stream_on_open_and_on_live_wiring_order_and_digests(
                 counts,
                 extended=True,
                 on_message=lambda key, _flags: messages.append(key),
-                on_live=lambda key, digest: (events.append(f"live:{key}"), live.append((key, digest))),
+                on_live=lambda key, digest, details: (
+                    events.append(f"live:{key}"),
+                    live.append((key, digest, details)),
+                ),
                 on_open=lambda: events.append("open"),
             )
 
@@ -861,7 +867,8 @@ def test_observe_stream_on_open_and_on_live_wiring_order_and_digests(
     assert counts["cid_arm_and_disarm"] == 1
     assert counts["cid_inactive"] == 1
     assert counts["heartbeat_videoloss_inactive"] == 1
-    assert all(type(d) is bytes and len(d) == 16 for _, d in live)
+    assert all(type(d) is bytes and len(d) == 16 for _, d, _ in live)
+    assert [det for _, _, det in live] == [CIDDetails(), CIDDetails(), CIDDetails()]
     assert live[0][1] == live[1][1]
     assert live[0][1] != live[2][1]
     assert caplog.records == []
@@ -871,33 +878,85 @@ def test_observe_stream_on_open_and_on_live_wiring_order_and_digests(
     # A second connection produces a different per-parser keyed digest for the same body.
     resp2 = _FakeResponse(chunks=[_multipart_msg(tamper) + b"--MIME_boundary--\r\n"])
     factory2 = _FakeSessionFactory(_FakeRequestCM(resp2))
-    live2: list[tuple[str, bytes]] = []
+    live2: list[tuple[str, bytes, CIDDetails]] = []
     with patch.object(aiohttp, "ClientSession", side_effect=factory2):
         outcome2 = asyncio.run(
             observe_stream(
                 _StrictClient(),
                 _fresh_counts(),
                 extended=True,
-                on_live=lambda key, digest: live2.append((key, digest)),
+                on_live=lambda key, digest, details: live2.append((key, digest, details)),
             )
         )
     assert outcome2 == "complete"
     assert len(live2) == 1 and live2[0][0] == "cid_zone_alarm_tamper"
     assert live2[0][1] != live[0][1]
+    assert live2[0][2] == CIDDetails()
+
+
+def test_observe_stream_on_live_forwards_decoded_cid_details_json_and_xml(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    tamper = json.dumps(
+        {
+            "userName": "canaryuserdetail8k",
+            "eventType": "cidEvent",
+            "eventState": "active",
+            "CIDEvent": {"type": "zoneAlarmTamper", "code": 1103, "zone": 0, "system": 1},
+        }
+    ).encode()
+    arm = (
+        b'<EventNotificationAlert xmlns="http://www.isapi.org/ver20/XMLSchema">'
+        b"<eventType>cidEvent</eventType><eventState>active</eventState>"
+        b"<CIDEvent><type>armAndDisarm</type><code>3401</code><system>02</system><zone>4</zone></CIDEvent>"
+        b"</EventNotificationAlert>"
+    )
+    resp = _FakeResponse(
+        chunks=[
+            _multipart_msg(tamper)
+            + _multipart_msg(arm, ctype="application/xml")
+            + b"--MIME_boundary--\r\n"
+        ]
+    )
+    factory = _FakeSessionFactory(_FakeRequestCM(resp))
+    live: list[tuple[str, bytes, CIDDetails]] = []
+
+    async def _run() -> str:
+        caplog.clear()
+        with patch.object(aiohttp, "ClientSession", side_effect=factory):
+            return await observe_stream(
+                _StrictClient(),
+                _fresh_counts(),
+                on_live=lambda key, digest, details: live.append((key, digest, details)),
+            )
+
+    with caplog.at_level(logging.DEBUG):
+        outcome = asyncio.run(_run())
+
+    assert outcome == "complete"
+    assert [(k, det) for k, _, det in live] == [
+        ("cid_zone_alarm_tamper", CIDDetails(zone_id=0, area_id=1)),
+        (
+            "cid_arm_and_disarm",
+            CIDDetails(zone_id=None, area_id=2, direction="arm", arming_mode="away"),
+        ),
+    ]
+    assert caplog.records == []
+    assert "canaryuserdetail8k" not in repr(live)
 
 
 def test_observe_stream_on_open_skipped_on_rejected_and_called_once_on_valid_200(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     opens = 0
-    lives: list[tuple[str, bytes]] = []
+    lives: list[tuple[str, bytes, CIDDetails]] = []
 
     def mark_open() -> None:
         nonlocal opens
         opens += 1
 
-    def mark_live(key: str, digest: bytes) -> None:
-        lives.append((key, digest))
+    def mark_live(key: str, digest: bytes, details: CIDDetails) -> None:
+        lives.append((key, digest, details))
 
     # Pre-request validation failures never invoke on_open.
     assert asyncio.run(observe_stream(None, _fresh_counts(), on_open=mark_open, on_live=mark_live)) == "invalid"

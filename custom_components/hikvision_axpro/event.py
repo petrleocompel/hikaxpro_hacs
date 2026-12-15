@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from homeassistant.components.event import DOMAIN as EVENT_DOMAIN, EventEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
@@ -9,9 +11,10 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import HikAxProDataUpdateCoordinator
+from .cid_details import CID_ARMING_MODES, CID_DIRECTIONS
 from .const import DATA_COORDINATOR, DATA_LIVE, DOMAIN
 from .entity_id import build_entity_id
-from .live_stream import LiveStream
+from .live_stream import EVENT_ARM_AND_DISARM, EVENT_ZONE_ALARM_TAMPER, LiveStream
 
 
 async def async_setup_entry(
@@ -23,7 +26,7 @@ async def async_setup_entry(
 
 
 class HikPanelEvent(EventEntity):
-    """Expose only the observed category and an entry-local sequence number."""
+    """Expose the observed category, sequence number, and validated event metadata."""
 
     _attr_has_entity_name = True
     _attr_should_poll = False
@@ -45,9 +48,27 @@ class HikPanelEvent(EventEntity):
         self.async_on_remove(self._live.listen_event(self._receive))
 
     @callback
-    def _receive(self, event_type: str) -> None:
+    def _receive(
+        self, event_type: str, details: Mapping[str, int | str] | None = None
+    ) -> None:
         # HA timestamps events to milliseconds. Distinguish two different
         # records even when one network read delivers both in the same ms.
         self._sequence += 1
-        self._trigger_event(event_type, {"sequence": self._sequence})
+        attributes: dict[str, int | str] = {"sequence": self._sequence}
+        if isinstance(details, Mapping):
+            area_id = details.get("area_id")
+            if type(area_id) is int and area_id >= 0:
+                attributes["area_id"] = area_id
+            if event_type == EVENT_ZONE_ALARM_TAMPER:
+                zone_id = details.get("zone_id")
+                if type(zone_id) is int and zone_id >= 0:
+                    attributes["zone_id"] = zone_id
+            elif event_type == EVENT_ARM_AND_DISARM:
+                direction = details.get("direction")
+                if type(direction) is str and direction in CID_DIRECTIONS:
+                    attributes["direction"] = direction
+                    mode = details.get("arming_mode")
+                    if type(mode) is str and mode in CID_ARMING_MODES:
+                        attributes["arming_mode"] = mode
+        self._trigger_event(event_type, attributes)
         self.async_write_ha_state()

@@ -8,6 +8,7 @@ import pytest
 from custom_components.hikvision_axpro import stream_parser
 from custom_components.hikvision_axpro.stream_parser import (
     CID_SHAPE_FLAGS,
+    CIDDetails,
     COUNT_KEYS,
     MAX_PART_BYTES,
     MAX_PART_HEADER_BYTES,
@@ -1424,15 +1425,16 @@ def test_on_live_contract_digests_and_single_pass(
     json_calls = 0
     xml_calls = 0
     trace: list[tuple[str, str, int, int, bool, int]] = []
-    live_events: list[tuple[str, bytes]] = []
+    live_events: list[tuple[str, bytes, CIDDetails]] = []
     parser: MultipartStreamParser
 
     def on_message(key: str, _flags: frozenset[str]) -> None:
         trace.append(("msg", key, counts[key], parser.completed_parts, parser.part_limit_reached, len(parser._part_body)))
 
-    def on_live(key: str, digest: bytes) -> None:
+    def on_live(key: str, digest: bytes, details: CIDDetails) -> None:
         assert type(digest) is bytes and len(digest) == 16
-        live_events.append((key, digest))
+        assert isinstance(details, CIDDetails)
+        live_events.append((key, digest, details))
         trace.append(("live", key, counts[key], parser.completed_parts, parser.part_limit_reached, len(parser._part_body)))
 
     parser = MultipartStreamParser(
@@ -1463,11 +1465,17 @@ def test_on_live_contract_digests_and_single_pass(
     assert json_calls == 4
     assert xml_calls == 1
     assert blake_calls == 4
-    assert [k for k, _ in live_events] == [
+    assert [k for k, _, _ in live_events] == [
         "cid_zone_alarm_tamper",
         "cid_zone_alarm_tamper",
         "cid_zone_alarm_tamper",
         "cid_arm_and_disarm",
+    ]
+    assert [det for _, _, det in live_events] == [
+        CIDDetails(zone_id=1),
+        CIDDetails(zone_id=1),
+        CIDDetails(zone_id=2),
+        CIDDetails(),
     ]
     # Byte-identical bodies in same parser match; differing body differs.
     assert live_events[0][1] == live_events[1][1]
@@ -1487,13 +1495,18 @@ def test_on_live_contract_digests_and_single_pass(
     ]
 
     # Separate parser instance uses a distinct per-parser random key.
-    other_live: list[tuple[str, bytes]] = []
-    parser2 = MultipartStreamParser("b", _fresh_counts(), on_live=lambda k, d: other_live.append((k, d)))
+    other_live: list[tuple[str, bytes, CIDDetails]] = []
+    parser2 = MultipartStreamParser(
+        "b",
+        _fresh_counts(),
+        on_live=lambda k, d, det: other_live.append((k, d, det)),
+    )
     parser2.feed(_stream([_part(tamper_json, boundary="b")], boundary="b"))
     parser2.finish()
     assert len(other_live) == 1
     assert other_live[0][0] == "cid_zone_alarm_tamper"
     assert other_live[0][1] != live_events[0][1]
+    assert other_live[0][2] == CIDDetails(zone_id=1)
 
 
 def test_on_live_excludes_ineligible_records_and_withholds_canaries() -> None:
@@ -1577,16 +1590,20 @@ def test_on_live_excludes_ineligible_records_and_withholds_canaries() -> None:
         b"--b\r\nContent-Type: application/json\r\n\r\n"
         b'{"eventType":"cidEvent","eventState":"active","CIDEvent":{"type":"zoneAlarmTamper"}}'
     )
-    live: list[tuple[str, bytes]] = []
+    live: list[tuple[str, bytes, CIDDetails]] = []
     counts = _fresh_counts()
-    parser = MultipartStreamParser("b", counts, on_live=lambda k, d: live.append((k, d)))
+    parser = MultipartStreamParser(
+        "b",
+        counts,
+        on_live=lambda k, d, det: live.append((k, d, det)),
+    )
     parser.feed(b"".join(ineligible_parts) + incomplete_tail)
     parser.finish()
     assert live == []
     assert counts["cid_zone_alarm_tamper"] == 0
     assert counts["cid_arm_and_disarm"] == 0
 
-    # Privacy: active eligible record with sensitive fields exposes only key + 16-byte opaque digest.
+    # Privacy: active eligible record with sensitive fields exposes only key + 16-byte opaque digest + empty details.
     canaries = ("CANARY_IP_192", "CANARY_MAC_AA", "CANARY_ZONE_FRONT", "CANARY_USER_BOB")
     canary_body = json.dumps(
         {
@@ -1598,14 +1615,320 @@ def test_on_live_excludes_ineligible_records_and_withholds_canaries() -> None:
             "CIDEvent": {"type": "zoneAlarmTamper", "zone": "CANARY_ZONE_FRONT", "code": 1103},
         }
     ).encode()
-    live_canary: list[tuple[str, bytes]] = []
-    p_priv = MultipartStreamParser("b", _fresh_counts(), on_live=lambda k, d: live_canary.append((k, d)))
+    live_canary: list[tuple[str, bytes, CIDDetails]] = []
+    p_priv = MultipartStreamParser(
+        "b",
+        _fresh_counts(),
+        on_live=lambda k, d, det: live_canary.append((k, d, det)),
+    )
     p_priv.feed(_stream([_part(canary_body, boundary="b")], boundary="b"))
     p_priv.finish()
     assert len(live_canary) == 1
     assert live_canary[0][0] == "cid_zone_alarm_tamper"
     assert type(live_canary[0][1]) is bytes and len(live_canary[0][1]) == 16
+    assert live_canary[0][2] == CIDDetails()
     for canary in canaries:
         assert canary.encode() not in live_canary[0][1]
         assert canary not in repr(live_canary)
     assert len(p_priv._buf) == 0 and len(p_priv._part_body) == 0 and p_priv._part_media == ""
+
+
+def _observe_live_single(
+    media_type: str | None,
+    body: bytes,
+    *,
+    chunk_size: int | None = None,
+) -> tuple[dict[str, int], list[tuple[str, frozenset[str]]], list[tuple[str, bytes, CIDDetails]]]:
+    counts = _fresh_counts()
+    messages: list[tuple[str, frozenset[str]]] = []
+    live: list[tuple[str, bytes, CIDDetails]] = []
+    parser = MultipartStreamParser(
+        "boundary",
+        counts,
+        on_message=lambda key, flags: messages.append((key, flags)),
+        on_live=lambda key, digest, details: live.append((key, digest, details)),
+    )
+    raw = _stream([_part(body, boundary="boundary", content_type=media_type)], boundary="boundary")
+    if chunk_size is None:
+        parser.feed(raw)
+    else:
+        for idx in range(0, len(raw), chunk_size):
+            parser.feed(raw[idx : idx + chunk_size])
+    parser.finish()
+    return counts, messages, live
+
+
+def test_on_live_cid_details_json_and_xml_namespaces_and_variants() -> None:
+    # 1) JSON variants (plain, lowercase cidEvent, wrapped EventNotificationAlert, single-item array)
+    tamper_plain = json.dumps(
+        {
+            "eventType": "cidEvent",
+            "eventState": "active",
+            "CIDEvent": {"type": "zoneAlarmTamper", "code": 3401, "zone": 0, "system": "00"},
+        }
+    ).encode()
+    tamper_wrapped = json.dumps(
+        {
+            "EventNotificationAlert": {
+                "eventType": "cidEvent",
+                "eventState": "active",
+                "cidEvent": {"type": "zoneAlarmTamper", "zone": "00012", "system": 65535},
+            }
+        }
+    ).encode()
+    arm_array = json.dumps(
+        [
+            {
+                "eventType": "cidEvent",
+                "eventState": "active",
+                "CIDEvent": {
+                    "type": "armAndDisarm",
+                    "code": 3401,
+                    "standardCIDcode": "3401",
+                    "zone": 7,
+                    "system": 2,
+                },
+            }
+        ]
+    ).encode()
+    arm_std_only = json.dumps(
+        {
+            "eventType": "cidEvent",
+            "eventState": "active",
+            "cidEvent": {
+                "type": "armAndDisarm",
+                "standardCIDcode": "3441",
+                "system": "003",
+            },
+        }
+    ).encode()
+
+    # 2) XML variants (default xmlns, prefixed namespace, UTF-16)
+    tamper_xml_ns = (
+        b'<?xml version="1.0" encoding="UTF-8"?>'
+        b'<EventNotificationAlert version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">'
+        b"<eventType>cidEvent</eventType><eventState>active</eventState>"
+        b"<CIDEvent><type>zoneAlarmTamper</type><zone>000</zone><system>01</system><code>1103</code></CIDEvent>"
+        b"</EventNotificationAlert>"
+    )
+    arm_xml_prefixed = (
+        b'<ns:EventNotificationAlert xmlns:ns="http://www.hikvision.com/ver20/XMLSchema">'
+        b"<ns:eventType>cidEvent</ns:eventType><ns:eventState>active</ns:eventState>"
+        b"<ns:cidEvent>"
+        b"<ns:type>armAndDisarm</ns:type><ns:code>1403</ns:code>"
+        b"<ns:standardCIDcode>1403</ns:standardCIDcode><ns:system>4</ns:system><ns:zone>9</ns:zone>"
+        b"</ns:cidEvent>"
+        b"</ns:EventNotificationAlert>"
+    )
+    arm_xml_utf16 = (
+        "<EventNotificationAlert>"
+        "<eventType>cidEvent</eventType><eventState>active</eventState>"
+        "<CIDEvent><type>armAndDisarm</type><standardCIDcode>3403</standardCIDcode><system>0</system></CIDEvent>"
+        "</EventNotificationAlert>"
+    ).encode("utf-16")
+
+    cases = [
+        ("application/json", tamper_plain, "cid_zone_alarm_tamper", CIDDetails(zone_id=0, area_id=0)),
+        ("application/json", tamper_wrapped, "cid_zone_alarm_tamper", CIDDetails(zone_id=12, area_id=65535)),
+        (
+            "application/json",
+            arm_array,
+            "cid_arm_and_disarm",
+            CIDDetails(zone_id=None, area_id=2, direction="arm", arming_mode="away"),
+        ),
+        (
+            "application/json",
+            arm_std_only,
+            "cid_arm_and_disarm",
+            CIDDetails(zone_id=None, area_id=3, direction="arm", arming_mode="stay"),
+        ),
+        ("application/xml", tamper_xml_ns, "cid_zone_alarm_tamper", CIDDetails(zone_id=0, area_id=1)),
+        (
+            "application/xml",
+            arm_xml_prefixed,
+            "cid_arm_and_disarm",
+            CIDDetails(zone_id=None, area_id=4, direction="disarm", arming_mode="automatic"),
+        ),
+        (
+            "application/xml",
+            arm_xml_utf16,
+            "cid_arm_and_disarm",
+            CIDDetails(zone_id=None, area_id=0, direction="arm", arming_mode="automatic"),
+        ),
+    ]
+
+    for media, body, expected_key, expected_details in cases:
+        counts, messages, live = _observe_live_single(media, body, chunk_size=11)
+        assert counts[expected_key] == 1
+        assert len(messages) == 1 and messages[0][0] == expected_key
+        assert messages[0][1] <= set(MESSAGE_SHAPE_FLAGS)
+        assert len(live) == 1
+        assert live[0][0] == expected_key
+        assert live[0][2] == expected_details
+
+    # standardCIDcode must NOT alter on_message shape flags (backward compatibility).
+    _, msgs_std, live_std = _observe_live_single("application/json", arm_std_only)
+    assert msgs_std == [
+        ("cid_arm_and_disarm", frozenset({"container", "lowercase", "type", "arm_and_disarm", "system"}))
+    ]
+    assert live_std[0][2] == CIDDetails(area_id=3, direction="arm", arming_mode="stay")
+
+
+def test_on_live_cid_details_true_negatives_ambiguity_and_category_preservation() -> None:
+    # Outer fields, deeper descendants, XML attributes, duplicate XML fields, and code conflicts
+    # must never be guessed or leaked, while preserving the original category and valid siblings.
+    cases = [
+        # Outer-level zone/system/code ignored; nested object ignored.
+        (
+            "application/json",
+            json.dumps(
+                {
+                    "eventType": "cidEvent",
+                    "eventState": "active",
+                    "zone": 5,
+                    "system": 2,
+                    "code": 3401,
+                    "CIDEvent": {
+                        "type": "zoneAlarmTamper",
+                        "nested": {"zone": 6, "system": 3},
+                    },
+                }
+            ).encode(),
+            "cid_zone_alarm_tamper",
+            CIDDetails(),
+        ),
+        # XML attributes and deeper nested elements ignored.
+        (
+            "application/xml",
+            (
+                b"<EventNotificationAlert>"
+                b"<eventType>cidEvent</eventType><eventState>active</eventState>"
+                b'<zone>5</zone><system>2</system>'
+                b'<CIDEvent zone="1" system="2">'
+                b"<type>zoneAlarmTamper</type>"
+                b"<inner><zone>7</zone><system>8</system></inner>"
+                b"</CIDEvent>"
+                b"</EventNotificationAlert>"
+            ),
+            "cid_zone_alarm_tamper",
+            CIDDetails(),
+        ),
+        # Duplicate XML <zone> suppresses zone_id only, preserving category and valid <system>.
+        (
+            "application/xml",
+            (
+                b"<EventNotificationAlert>"
+                b"<eventType>cidEvent</eventType><eventState>active</eventState>"
+                b"<CIDEvent>"
+                b"<type>zoneAlarmTamper</type><zone>1</zone><zone>1</zone><system>3</system>"
+                b"</CIDEvent>"
+                b"</EventNotificationAlert>"
+            ),
+            "cid_zone_alarm_tamper",
+            CIDDetails(zone_id=None, area_id=3),
+        ),
+        # Duplicate XML <zone> across different namespace prefixes still rejected.
+        (
+            "application/xml",
+            (
+                b'<EventNotificationAlert xmlns:a="urn:a" xmlns:b="urn:b">'
+                b"<eventType>cidEvent</eventType><eventState>active</eventState>"
+                b"<CIDEvent>"
+                b"<type>zoneAlarmTamper</type><a:zone>1</a:zone><b:zone>2</b:zone><system>4</system>"
+                b"</CIDEvent>"
+                b"</EventNotificationAlert>"
+            ),
+            "cid_zone_alarm_tamper",
+            CIDDetails(zone_id=None, area_id=4),
+        ),
+        # Duplicate XML <code> suppresses direction even when <standardCIDcode> is valid, keeping area_id.
+        (
+            "application/xml",
+            (
+                b"<EventNotificationAlert>"
+                b"<eventType>cidEvent</eventType><eventState>active</eventState>"
+                b"<CIDEvent>"
+                b"<type>armAndDisarm</type><code>3401</code><code>3401</code>"
+                b"<standardCIDcode>3401</standardCIDcode><system>2</system>"
+                b"</CIDEvent>"
+                b"</EventNotificationAlert>"
+            ),
+            "cid_arm_and_disarm",
+            CIDDetails(area_id=2),
+        ),
+        # Conflicting code vs standardCIDcode suppresses direction/arming_mode, keeping category & area_id.
+        (
+            "application/json",
+            json.dumps(
+                {
+                    "eventType": "cidEvent",
+                    "eventState": "active",
+                    "CIDEvent": {
+                        "type": "armAndDisarm",
+                        "code": 3401,
+                        "standardCIDcode": 1401,
+                        "system": 1,
+                    },
+                }
+            ).encode(),
+            "cid_arm_and_disarm",
+            CIDDetails(area_id=1),
+        ),
+        # Malformed standardCIDcode alongside valid code suppresses direction.
+        (
+            "application/json",
+            json.dumps(
+                {
+                    "eventType": "cidEvent",
+                    "eventState": "active",
+                    "CIDEvent": {
+                        "type": "armAndDisarm",
+                        "code": 1401,
+                        "standardCIDcode": None,
+                        "system": 1,
+                    },
+                }
+            ).encode(),
+            "cid_arm_and_disarm",
+            CIDDetails(area_id=1),
+        ),
+        # No heuristics from non-code fields on armAndDisarm.
+        (
+            "application/json",
+            json.dumps(
+                {
+                    "eventType": "cidEvent",
+                    "eventState": "active",
+                    "eventDescription": "disarm user 1",
+                    "CIDEvent": {
+                        "type": "armAndDisarm",
+                        "action": "arm",
+                        "mode": "away",
+                        "status": "disarm",
+                        "userName": "admin",
+                    },
+                }
+            ).encode(),
+            "cid_arm_and_disarm",
+            CIDDetails(),
+        ),
+    ]
+
+    for media, body, expected_key, expected_details in cases:
+        counts, _, live = _observe_live_single(media, body)
+        assert counts[expected_key] == 1
+        assert len(live) == 1
+        assert live[0][0] == expected_key
+        assert live[0][2] == expected_details
+
+    # Inactive cidEvent carrying full Appendix G codes never triggers on_live.
+    inactive_arm = json.dumps(
+        {
+            "eventType": "cidEvent",
+            "eventState": "inactive",
+            "CIDEvent": {"type": "armAndDisarm", "code": 3401, "standardCIDcode": 3401, "system": 1},
+        }
+    ).encode()
+    counts_in, _, live_in = _observe_live_single("application/json", inactive_arm)
+    assert counts_in["cid_inactive"] == 1
+    assert live_in == []

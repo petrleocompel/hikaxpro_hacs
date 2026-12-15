@@ -23,7 +23,7 @@ async def async_get_config_entry_diagnostics(
     if coordinator is None:
         return report
     if live := data.get(DATA_LIVE):
-        report["live_stream"] = live.snapshot()
+        report["live_stream"] = {**live.snapshot(), "detail_counts": live.detail_counts()}
     observation = data.get(DATA_STREAM)
     if observation is not None and observation.status != "idle":
         report["event_stream"] = observation.report()

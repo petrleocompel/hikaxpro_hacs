@@ -1,5 +1,9 @@
 # AX Pro v4 Alpha 10 · Live events
 
+This page describes the original Alpha 10 event attributes. Starting with
+[Alpha 11](ALPHA_11.md), Home Assistant can also record a zone ID, area ID,
+arming direction and mode when the panel provides enough information.
+
 ## Try it on one panel
 
 1. Open **Settings → Devices & services → Hikvision AX Pro**. Choose

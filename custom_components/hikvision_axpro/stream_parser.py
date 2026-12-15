@@ -16,6 +16,13 @@ import secrets
 from typing import Final
 import xml.etree.ElementTree as ET
 
+from .cid_details import (
+    CIDDetails as CIDDetails,
+    EMPTY_CID_DETAILS,
+    decode_cid_fields,
+    decode_xml_cid_details,
+)
+
 COUNT_KEYS: Final[tuple[str, ...]] = (
     "heartbeat_videoloss_inactive",
     "heartbeat_active",
@@ -91,7 +98,7 @@ _CID_SCALAR_FIELDS: Final[tuple[str, ...]] = (
     "upload",
 )
 _CID_OBSERVED_XML_FIELDS: Final[frozenset[str]] = frozenset(
-    ("type", *_CID_SCALAR_FIELDS)
+    ("type", *_CID_SCALAR_FIELDS, "standardCIDcode")
 )
 _EMPTY_FLAGS: Final[frozenset[str]] = frozenset()
 _AMBIGUOUS_FLAGS: Final[frozenset[str]] = frozenset({"ambiguous"})
@@ -271,21 +278,23 @@ def _is_usable_json_scalar(value: object) -> bool:
 
 def _observe_xml_cid(
     cid_elements: list[tuple[str, ET.Element]],
-) -> tuple[str | None, frozenset[str]]:
-    """Extract recognized CID type and fixed allowlisted shape flags from one XML alert."""
+    *,
+    extract_details: bool = False,
+) -> tuple[str | None, frozenset[str], CIDDetails]:
+    """Extract recognized CID type, allowlisted shape flags, and bounded details from one XML alert."""
     if not cid_elements:
-        return None, _EMPTY_FLAGS
+        return None, _EMPTY_FLAGS, EMPTY_CID_DETAILS
     if len(cid_elements) > 1:
-        return None, _AMBIGUOUS_FLAGS
+        return None, _AMBIGUOUS_FLAGS, EMPTY_CID_DETAILS
 
     cid_name, cid_el = cid_elements[0]
     if (cid_el.text or "").strip():
-        return None, _AMBIGUOUS_FLAGS
+        return None, _AMBIGUOUS_FLAGS, EMPTY_CID_DETAILS
 
     observed_children: dict[str, list[ET.Element]] = {}
     for grandchild in cid_el:
         if (grandchild.tail or "").strip():
-            return None, _AMBIGUOUS_FLAGS
+            return None, _AMBIGUOUS_FLAGS, EMPTY_CID_DETAILS
         if not isinstance(grandchild.tag, str):
             continue
         field_name = _local_name(grandchild.tag)
@@ -321,10 +330,15 @@ def _observe_xml_cid(
                     if field == "code" and raw_text == "1103":
                         flags.add("code_1103")
 
-    return cid_type, frozenset(flags)
+    details = (
+        decode_xml_cid_details(cid_type, observed_children)
+        if extract_details
+        else EMPTY_CID_DETAILS
+    )
+    return cid_type, frozenset(flags), details
 
 
-def _observe_xml(body: bytes) -> tuple[str, frozenset[str]] | None:
+def _observe_xml(body: bytes) -> tuple[str, frozenset[str], CIDDetails] | None:
     text = _decode_xml(body)
     if text is None:
         return None
@@ -375,13 +389,16 @@ def _observe_xml(body: bytes) -> tuple[str, frozenset[str]] | None:
     event_state = event_states[0] if event_states and event_states[0] else None
 
     if event_type == "cidEvent":
-        cid_type, flags = _observe_xml_cid(cid_elements)
+        cid_type, flags, details = _observe_xml_cid(
+            cid_elements,
+            extract_details=(event_state == "active"),
+        )
     elif event_type == "PIR":
-        cid_type, flags = None, _PIR_FLAGS
+        cid_type, flags, details = None, _PIR_FLAGS, EMPTY_CID_DETAILS
     else:
-        cid_type, flags = None, _EMPTY_FLAGS
+        cid_type, flags, details = None, _EMPTY_FLAGS, EMPTY_CID_DETAILS
 
-    return _classify_fields(event_type, event_state, cid_type), flags
+    return _classify_fields(event_type, event_state, cid_type), flags, details
 
 
 def _unique_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -392,18 +409,22 @@ def _unique_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return obj
 
 
-def _observe_json_cid(payload: dict[str, object]) -> tuple[str | None, frozenset[str]]:
-    """Extract recognized CID type and fixed allowlisted shape flags from one JSON alert."""
+def _observe_json_cid(
+    payload: dict[str, object],
+    *,
+    extract_details: bool = False,
+) -> tuple[str | None, frozenset[str], CIDDetails]:
+    """Extract recognized CID type, allowlisted shape flags, and bounded details from one JSON alert."""
     cid_present = [key for key in _CID_CONTAINERS if key in payload]
     if not cid_present:
-        return None, _EMPTY_FLAGS
+        return None, _EMPTY_FLAGS, EMPTY_CID_DETAILS
     if len(cid_present) > 1:
-        return None, _AMBIGUOUS_FLAGS
+        return None, _AMBIGUOUS_FLAGS, EMPTY_CID_DETAILS
 
     cid_key = cid_present[0]
     cid_obj = payload.get(cid_key)
     if not isinstance(cid_obj, dict):
-        return None, _AMBIGUOUS_FLAGS
+        return None, _AMBIGUOUS_FLAGS, EMPTY_CID_DETAILS
 
     flags: set[str] = {
         "container",
@@ -432,10 +453,15 @@ def _observe_json_cid(payload: dict[str, object]) -> tuple[str | None, frozenset
                 ):
                     flags.add("code_1103")
 
-    return cid_type, frozenset(flags)
+    details = (
+        decode_cid_fields(cid_type, cid_obj)
+        if extract_details
+        else EMPTY_CID_DETAILS
+    )
+    return cid_type, frozenset(flags), details
 
 
-def _observe_json(body: bytes) -> tuple[str, frozenset[str]] | None:
+def _observe_json(body: bytes) -> tuple[str, frozenset[str], CIDDetails] | None:
     try:
         payload = json.loads(body.decode("utf-8-sig"), object_pairs_hook=_unique_json_object)
     except (
@@ -482,17 +508,23 @@ def _observe_json(body: bytes) -> tuple[str, frozenset[str]] | None:
     )
 
     if event_type == "cidEvent":
-        cid_type, flags = _observe_json_cid(payload)
+        cid_type, flags, details = _observe_json_cid(
+            payload,
+            extract_details=(event_state == "active"),
+        )
     elif event_type == "PIR":
-        cid_type, flags = None, _PIR_FLAGS
+        cid_type, flags, details = None, _PIR_FLAGS, EMPTY_CID_DETAILS
     else:
-        cid_type, flags = None, _EMPTY_FLAGS
+        cid_type, flags, details = None, _EMPTY_FLAGS, EMPTY_CID_DETAILS
 
-    return _classify_fields(event_type, event_state, cid_type), flags
+    return _classify_fields(event_type, event_state, cid_type), flags, details
 
 
-def _observe_part(media_type: str | None, body: bytes) -> tuple[str, frozenset[str]] | None:
-    """Parse one complete part once into (count_key, fixed_shape_flags), or None."""
+def _observe_part(
+    media_type: str | None,
+    body: bytes,
+) -> tuple[str, frozenset[str], CIDDetails] | None:
+    """Parse one complete part once into (count_key, fixed_shape_flags, cid_details), or None."""
     if not body or len(body) > MAX_PART_BYTES or not body.strip():
         return None
     media = media_type.strip().lower() if isinstance(media_type, str) else ""
@@ -664,7 +696,7 @@ class MultipartStreamParser:
         *,
         max_parts: int = MAX_PARTS,
         on_message: Callable[[str, frozenset[str]], None] | None = None,
-        on_live: Callable[[str, bytes], None] | None = None,
+        on_live: Callable[[str, bytes, CIDDetails], None] | None = None,
     ) -> None:
         token = boundary.encode("ascii")
         self._delimiter = b"--" + token
@@ -716,7 +748,7 @@ class MultipartStreamParser:
 
         Returns True when the part limit has been reached.
         """
-        observed: tuple[str, frozenset[str]] | None = None
+        observed: tuple[str, frozenset[str], CIDDetails] | None = None
         live_digest: bytes | None = None
         try:
             if classify:
@@ -747,7 +779,7 @@ class MultipartStreamParser:
             if self._on_message is not None:
                 self._on_message(observed[0], observed[1])
             if live_digest is not None and self._on_live is not None:
-                self._on_live(observed[0], live_digest)
+                self._on_live(observed[0], live_digest, observed[2])
 
         return self._part_limit_reached
 

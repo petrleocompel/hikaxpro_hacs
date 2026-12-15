@@ -146,3 +146,15 @@ def test_exceptions_have_no_placeholders_and_preserve_config_entry_id(path: Path
         assert "config_entry_id" in flat[key], (
             f"{path.name} {key} must preserve literal config_entry_id"
         )
+
+
+def test_live_event_detail_labels_cover_all_attributes_and_values():
+    prefix = "entity.event.panel_event.state_attributes."
+    required = {
+        "zone_id.name", "area_id.name", "sequence.name",
+        "direction.name", "direction.state.arm", "direction.state.disarm",
+        "arming_mode.name", "arming_mode.state.stay", "arming_mode.state.away",
+        "arming_mode.state.automatic",
+    }
+    for source in (STRINGS, EN):
+        assert {prefix + key for key in required} <= source.keys()
