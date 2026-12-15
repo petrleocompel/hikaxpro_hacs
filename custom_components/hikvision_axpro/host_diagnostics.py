@@ -31,6 +31,17 @@ _AC_ON = frozenset({"normal", "on", "ok", "true", "present"})
 _AC_OFF = frozenset({"break", "off", "false"})
 _MISSING = object()
 
+AC_SOURCE_VALID = "valid"
+AC_SOURCE_MISSING = "missing"
+AC_SOURCE_INVALID = "invalid"
+AC_SOURCE_REQUEST_FAILED = "request_failed"
+AC_SOURCE_STATUSES = (
+    AC_SOURCE_VALID,
+    AC_SOURCE_MISSING,
+    AC_SOURCE_INVALID,
+    AC_SOURCE_REQUEST_FAILED,
+)
+
 
 def store_host_status(payload: Any) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     """Keep a dict payload and its extracted host object.
@@ -137,6 +148,34 @@ def ac_power_is_on(standalone: Any, host: Any) -> bool | None:
     return None
 
 
+def classify_direct_ac(standalone: Any, *, request_failed: bool = False) -> str:
+    """Classify the direct AC payload with a fixed label and no power state."""
+    if request_failed:
+        return AC_SOURCE_REQUEST_FAILED
+    return _classify_ac_value(_standalone_ac(standalone))
+
+
+def classify_host_ac(payload: Any, *, request_failed: bool = False) -> str:
+    """Classify the host AC field independently with a fixed label."""
+    if request_failed:
+        return AC_SOURCE_REQUEST_FAILED
+    return _classify_ac_value(_host_ac(payload))
+
+
+def classify_ac_sources(
+    standalone: Any,
+    host: Any,
+    *,
+    direct_failed: bool = False,
+    host_failed: bool = False,
+) -> dict[str, str]:
+    """Classify both AC sources independently before applying fallback."""
+    return {
+        "direct": classify_direct_ac(standalone, request_failed=direct_failed),
+        "host": classify_host_ac(host, request_failed=host_failed),
+    }
+
+
 def _problem_summary(fault: int | None, tamper: bool | None) -> str | None:
     if fault is not None and fault > 0:
         return "fault"
@@ -203,4 +242,42 @@ def _interpret_ac(value: Any) -> bool | None:
             return True
         if token in _AC_OFF:
             return False
+    return None
+
+
+def _classify_ac_value(parsed: bool | None | object) -> str:
+    if parsed is _MISSING:
+        return AC_SOURCE_MISSING
+    if isinstance(parsed, bool):
+        return AC_SOURCE_VALID
+    return AC_SOURCE_INVALID
+
+
+def _host_ac(payload: Any) -> bool | None | object:
+    if payload is None:
+        return _MISSING
+    if not isinstance(payload, dict):
+        return None
+
+    if "AlarmHostStatus" in payload:
+        alarm = payload.get("AlarmHostStatus")
+        if not isinstance(alarm, dict):
+            return None
+        if "HostStatus" not in alarm:
+            return _MISSING
+        node = alarm.get("HostStatus")
+        if not isinstance(node, dict):
+            return None
+    elif "HostStatus" in payload:
+        node = payload.get("HostStatus")
+        if not isinstance(node, dict):
+            return None
+    else:
+        node = payload
+
+    if "ACConnect" not in node:
+        return _MISSING
+    value = node.get("ACConnect")
+    if isinstance(value, bool):
+        return value
     return None

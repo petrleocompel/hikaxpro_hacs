@@ -1,0 +1,109 @@
+"""Bounded per-entry communication statistics computed only from accepted polls."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from .host_diagnostics import AC_SOURCE_STATUSES
+from .poll_comparison import COMPARISON_LABELS
+from .refresh import READ_SECTIONS, StatusSnapshot
+
+AC_SOURCES: tuple[str, ...] = ("direct", "host")
+
+
+class PollStatistics:
+    """In-memory bounded aggregates for one config entry's status refreshes.
+
+    Retains only integer counters and running sums over fixed allowlisted keys.
+    Never stores raw payloads, per-poll history, power states or error details.
+    """
+
+    __slots__ = (
+        "_successes",
+        "_failures",
+        "_duration_ms_total",
+        "_duration_samples",
+        "_read_ms_totals",
+        "_read_ms_counts",
+        "_comparison_counts",
+        "_ac_source_counts",
+    )
+
+    def __init__(self) -> None:
+        self._successes: int = 0
+        self._failures: int = 0
+        self._duration_ms_total: int = 0
+        self._duration_samples: int = 0
+        self._read_ms_totals: dict[str, int] = dict.fromkeys(READ_SECTIONS, 0)
+        self._read_ms_counts: dict[str, int] = dict.fromkeys(READ_SECTIONS, 0)
+        self._comparison_counts: dict[str, dict[str, int]] = {
+            category: dict.fromkeys(labels, 0)
+            for category, labels in COMPARISON_LABELS.items()
+        }
+        self._ac_source_counts: dict[str, dict[str, int]] = {
+            source: dict.fromkeys(AC_SOURCE_STATUSES, 0)
+            for source in AC_SOURCES
+        }
+
+    @property
+    def successes(self) -> int:
+        return self._successes
+
+    @property
+    def failures(self) -> int:
+        return self._failures
+
+    def record_success(self, result: StatusSnapshot) -> None:
+        """Record one accepted status snapshot."""
+        self._successes += 1
+        if type(result.duration_ms) is int and result.duration_ms >= 0:
+            self._duration_ms_total += result.duration_ms
+            self._duration_samples += 1
+        if isinstance(result.read_ms, Mapping):
+            for section in READ_SECTIONS:
+                elapsed = result.read_ms.get(section)
+                if type(elapsed) is int and elapsed >= 0:
+                    self._read_ms_totals[section] += elapsed
+                    self._read_ms_counts[section] += 1
+        if isinstance(result.poll_comparison, Mapping):
+            for category, counts in self._comparison_counts.items():
+                outcome = result.poll_comparison.get(category)
+                if isinstance(outcome, str) and outcome in counts:
+                    counts[outcome] += 1
+        if isinstance(result.ac_sources, Mapping):
+            for source, counts in self._ac_source_counts.items():
+                label = result.ac_sources.get(source)
+                if isinstance(label, str) and label in counts:
+                    counts[label] += 1
+
+    def record_failure(self) -> None:
+        """Record one failed status refresh without altering success aggregates."""
+        self._failures += 1
+
+    def snapshot(self) -> dict[str, Any]:
+        """Return a fresh, allowlisted copy safe for diagnostics export."""
+        avg_duration_ms: float | None = None
+        if self._duration_samples > 0:
+            avg_duration_ms = round(
+                self._duration_ms_total / self._duration_samples, 2
+            )
+        avg_read_ms = {
+            section: round(self._read_ms_totals[section] / count, 2)
+            for section in READ_SECTIONS
+            if (count := self._read_ms_counts[section]) > 0
+        }
+        return {
+            "successes": self._successes,
+            "failures": self._failures,
+            "avg_duration_ms": avg_duration_ms,
+            "avg_read_ms": avg_read_ms,
+            "poll_comparison": {
+                category: dict(counts)
+                for category, counts in self._comparison_counts.items()
+            },
+            "ac_sources": {
+                source: dict(counts)
+                for source, counts in self._ac_source_counts.items()
+            },
+        }

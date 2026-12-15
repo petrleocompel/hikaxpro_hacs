@@ -4,6 +4,27 @@ from __future__ import annotations
 
 from .host_diagnostics import ac_power_is_on
 
+COMPARISON_MATCH = "match"
+COMPARISON_DIFFERENT = "different"
+COMPARISON_BOTH_EMPTY = "both_empty"
+COMPARISON_UNAVAILABLE = "unavailable"
+
+COMPARISON_LABELS: dict[str, tuple[str, ...]] = {
+    "ac_power": (COMPARISON_MATCH, COMPARISON_DIFFERENT, COMPARISON_UNAVAILABLE),
+    "hub_batteries": (
+        COMPARISON_MATCH,
+        COMPARISON_DIFFERENT,
+        COMPARISON_BOTH_EMPTY,
+        COMPARISON_UNAVAILABLE,
+    ),
+    "peripherals": (
+        COMPARISON_MATCH,
+        COMPARISON_DIFFERENT,
+        COMPARISON_BOTH_EMPTY,
+        COMPARISON_UNAVAILABLE,
+    ),
+}
+
 _PERIPHERAL_LISTS = {
     "OutputList": "Output", "OutputModList": "OutputMod",
     "SirenList": "Siren", "RepeaterList": "Repeater",
@@ -27,31 +48,31 @@ def _same(left, right) -> bool:
 def _compare_lists(host, direct, fields: dict[str, str]) -> str:
     """Require identified rows and distinguish absent lists from empty ones."""
     if not isinstance(host, dict) or not isinstance(direct, dict):
-        return "unavailable"
+        return COMPARISON_UNAVAILABLE
     keys = fields.keys() & (host.keys() | direct.keys())
     if not keys:
-        return "unavailable"
+        return COMPARISON_UNAVAILABLE
     empty = True
     for key in keys:
         for source in (host, direct):
             rows = source.get(key)
             if not isinstance(rows, list):
-                return "unavailable"
+                return COMPARISON_UNAVAILABLE
             seen = set()
             for row in rows:
                 node = row.get(fields[key]) if isinstance(row, dict) else None
                 number = node.get("id") if isinstance(node, dict) else None
                 if type(number) is not int or number < 0 or number in seen:
-                    return "unavailable"
+                    return COMPARISON_UNAVAILABLE
                 seen.add(number)
                 empty = False
     try:
         if not _same(host, direct):
-            return "different"
+            return COMPARISON_DIFFERENT
     except RecursionError:
         # Comparison must never invalidate an otherwise usable refresh.
-        return "unavailable"
-    return "both_empty" if empty else "match"
+        return COMPARISON_UNAVAILABLE
+    return COMPARISON_BOTH_EMPTY if empty else COMPARISON_MATCH
 
 
 def compare_poll_sources(host, peripherals, batteries, ac) -> dict[str, str]:
@@ -61,9 +82,9 @@ def compare_poll_sources(host, peripherals, batteries, ac) -> dict[str, str]:
         nested = {}
     power = ac_power_is_on(ac, None)  # Do not let the usual host fallback compare to itself.
     host_power = ac_power_is_on(None, nested.get("HostStatus"))
-    ac_result = "unavailable"
+    ac_result = COMPARISON_UNAVAILABLE
     if power is not None and host_power is not None:
-        ac_result = "match" if power == host_power else "different"
+        ac_result = COMPARISON_MATCH if power == host_power else COMPARISON_DIFFERENT
     return {
         "ac_power": ac_result,
         "hub_batteries": _compare_lists(

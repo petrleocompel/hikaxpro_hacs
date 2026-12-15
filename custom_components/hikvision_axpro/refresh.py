@@ -17,6 +17,15 @@ from .model import (
 
 _T = TypeVar("_T")
 
+READ_SECTIONS: tuple[str, ...] = (
+    "areas",
+    "zones",
+    "peripherals",
+    "host",
+    "ac_power",
+    "hub_batteries",
+)
+
 
 @dataclass(slots=True, repr=False)
 class StatusSnapshot:
@@ -37,6 +46,7 @@ class StatusSnapshot:
     ac_power_status: dict | None
     hub_batteries: list[dict]
     poll_comparison: dict[str, str]
+    ac_sources: dict[str, str]
     read_ms: dict[str, int]
     duration_ms: int
 

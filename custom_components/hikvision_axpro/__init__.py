@@ -46,7 +46,7 @@ from .const import (
     USE_CODE_ARMING,
 )
 from .entity_id import migrate_invalid_entity_ids
-from .host_diagnostics import store_host_status
+from .host_diagnostics import classify_ac_sources, store_host_status
 from .model import (
     Arming,
     ExDevStatus,
@@ -70,6 +70,7 @@ from .model import (
     combined_alarm_state,
 )
 from .poll_comparison import compare_poll_sources
+from .poll_statistics import PollStatistics
 from .refresh import StatusRead, StatusSnapshot
 from .registry_migration import is_obsolete_zone_sensor, migrate_unique_ids
 
@@ -427,6 +428,8 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         # The client logger is shared across entries and can emit raw sessions.
         self.debug_summary = debug_summary
         self.poll_comparison: dict[str, str] = {}
+        self.ac_sources: dict[str, str] = {}
+        self.poll_statistics = PollStatistics()
         self.read_ms: dict[str, int] = {}
         self.duration_ms: int | None = None
         self._refresh_lock = asyncio.Lock()
@@ -571,7 +574,10 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
 
     def _update_data(self, read: StatusRead | None = None) -> None:
         """Initial synchronous load before HA exposes the coordinator."""
-        self._publish_status(self._read_status(read or StatusRead()))
+        active = read or StatusRead()
+        result = self._read_status(active)
+        active.checkpoint()
+        self._publish_status(result)
 
     def _read_status(self, read: StatusRead) -> StatusSnapshot:
         # A timed out executor job can still own the HTTP session. Never overlap it.
@@ -622,12 +628,15 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
                         and item.extension_module.id is not None
                     ):
                         extensions[item.extension_module.id] = item.extension_module
+        host_failed = False
         try:
             payload = read.call("host", self.axpro.host_status)
         except Exception:  # noqa: BLE001 - optional endpoint
             _LOGGER.debug("host status unavailable")
             payload = None
+            host_failed = True
         host, node = store_host_status(payload)
+        ac_failed = False
         try:
             ac = read.call("ac_power", lambda: self._read_json(
                 "/ISAPI/SecurityCP/status/acPowerStatus", "AC power status"
@@ -635,6 +644,7 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         except Exception:  # noqa: BLE001 - optional endpoint
             _LOGGER.debug("AC power status unavailable")
             ac = None
+            ac_failed = True
         battery_payload = None
         try:
             battery_payload = read.call("hub_batteries", lambda: self._read_json(
@@ -656,6 +666,9 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
             host_status=host, host_status_node=node, ac_power_status=ac,
             hub_batteries=batteries,
             poll_comparison=compare_poll_sources(host, peripherals, battery_payload, ac),
+            ac_sources=classify_ac_sources(
+                ac, payload, direct_failed=ac_failed, host_failed=host_failed
+            ),
             read_ms=read.read_ms, duration_ms=(monotonic_ns() - start) // 1_000_000,
         )
 
@@ -676,8 +689,10 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         self.ac_power_status = result.ac_power_status
         self.hub_batteries = result.hub_batteries
         self.poll_comparison = result.poll_comparison
+        self.ac_sources = result.ac_sources
         self.read_ms = result.read_ms
         self.duration_ms = result.duration_ms
+        self.poll_statistics.record_success(result)
         _LOGGER.log(
             logging.INFO if self.debug_summary else logging.DEBUG,
             "AX Pro refresh counts areas=%d zones=%d relays=%d sirens=%d "
@@ -695,9 +710,14 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
                 result = await self.hass.async_add_executor_job(self._read_status, read)
                 self._publish_status(result)
         except CONNECTION_ERRORS:
+            self.poll_statistics.record_failure()
             raise UpdateFailed("AX Pro status request failed") from None
         except _RESPONSE_ERRORS:
+            self.poll_statistics.record_failure()
             raise UpdateFailed("Invalid AX Pro status response") from None
+        except Exception:
+            self.poll_statistics.record_failure()
+            raise
         finally:
             read.stopped.set()
 

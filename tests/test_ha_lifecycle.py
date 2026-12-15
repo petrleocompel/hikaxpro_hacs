@@ -161,9 +161,16 @@ async def _exercise(folder, caplog):
             assert not coordinator.last_update_success and not area.available
             assert coordinator.state is None and not coordinator.sub_systems
             read = diagnostics.async_get_config_entry_diagnostics
-            assert await read(hass, entry) == {
-                "schema_version": 2, "coordinator_present": True, "last_update_success": False,
+            failed = await read(hass, entry)
+            assert set(failed) == {
+                "schema_version", "coordinator_present", "last_update_success", "poll_statistics",
             }
+            assert failed["schema_version"] == 2 and failed["coordinator_present"] is True
+            assert failed["last_update_success"] is False
+            assert failed["poll_statistics"]["successes"] == 3
+            assert failed["poll_statistics"]["failures"] == 1
+            assert "private-" not in json.dumps(failed)
+            assert first.mac not in json.dumps(failed) and key not in json.dumps(failed)
             first.fail = False
             await coordinator.async_refresh()
             assert entities[key] == [main, area] and area.available

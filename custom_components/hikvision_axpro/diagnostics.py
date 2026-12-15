@@ -22,6 +22,7 @@ async def async_get_config_entry_diagnostics(
     if coordinator is None:
         return report
     report["last_update_success"] = coordinator.last_update_success
+    report["poll_statistics"] = coordinator.poll_statistics.snapshot()
     if not coordinator.last_update_success:
         return report
     # Never serialize a config entry, device model, response or exception.
@@ -32,6 +33,7 @@ async def async_get_config_entry_diagnostics(
             "read_ms": dict(coordinator.read_ms),
         }
     report["poll_comparison"] = dict(coordinator.poll_comparison)
+    report["ac_sources"] = dict(coordinator.ac_sources)
     report["counts"] = {
         "areas": len(coordinator.sub_systems),
         "zones": len(coordinator.zones) if coordinator.zones is not None else None,
