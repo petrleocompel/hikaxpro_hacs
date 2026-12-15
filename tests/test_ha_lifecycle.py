@@ -26,6 +26,7 @@ class Panel:
         self.areas = []
         self.zones = []
         self.peripherals = {}
+        self.batteries = []
         self.calls = []
         self.fail = False
 
@@ -50,7 +51,7 @@ class Panel:
             "capabilities": {"HostControlCap": {}},
             "exDevStatus": {"ExDevStatus": self.peripherals},
             "acPowerStatus": {"ACPowerStatus": {"connect": "normal"}},
-            "batteries": {"BatteryList": []},
+            "batteries": {"BatteryList": self.batteries},
         }[name]
         return SimpleNamespace(
             status_code=200, json=lambda: content,
@@ -310,9 +311,54 @@ async def _exercise_states(folder):
             assert row(0, "binary_sensor", "armed-0").entity_id == armed.entity_id
             assert hass.states.get(armed.entity_id).state == "off"
             assert hass.states.get(battery.entity_id).state == "22"
+            await _check_peripheral_states(hass, panels[0], row, refresh)
     finally:
         for platform in platforms:
             await platform.async_reset()
         for entry in entries:
             await entry._async_process_on_unload(hass)
         await hass.async_stop(force=True)
+
+async def _check_peripheral_states(hass, panel, row, refresh):
+    """Check first publication, ambiguous data and recovery in real HA states."""
+    panel.batteries = [{"Battery": {"id": 0, "percent": 0}}, {"Battery": {"id": 1, "percent": 60}}]
+    panel.peripherals = {
+        "KeypadList": [{"Keypad": {"id": 0, "status": "online"}}],
+        "SirenList": [{"Siren": {"id": 0, "status": "off"}}],
+        "RepeaterList": [{"Repeater": {"id": 0, "chargeValue": 0}}],
+    }
+    await refresh(0)
+    hub = row(0, "sensor", "hub-battery-0")
+    other = row(0, "sensor", "hub-battery-1")
+    keypad = row(0, "binary_sensor", "keypad-0-online")
+    siren = row(0, "binary_sensor", "siren-0-sounding")
+    repeater = row(0, "sensor", "repeater-0-battery")
+
+    def state(entity):
+        return hass.states.get(entity.entity_id).state
+
+    assert state(hub) == state(repeater) == "0"
+    assert state(other) == "60"
+    assert state(keypad) == "on"
+    assert state(siren) == "off"
+
+    panel.batteries.append({"Battery": {"id": 0, "percent": 99}})
+    panel.peripherals = {"KeypadList": [{"Keypad": {"id": 0, "status": "unrecognized"}}]}
+    await refresh(0)
+    assert state(hub) == state(keypad) == state(siren) == state(repeater) == "unavailable"
+    assert state(other) == "60"
+
+    panel.batteries = [{"Battery": {"id": 0, "percent": 75, "voltage": 12}}]
+    panel.peripherals = {
+        "KeypadList": [{"Keypad": {"id": 0, "status": "offline", "tamperEvident": False}}],
+        "SirenList": [{"Siren": {"id": 0, "status": "on"}}],
+        "RepeaterList": [{"Repeater": {"id": 0, "chargeValue": 20}}],
+    }
+    await refresh(0)
+    assert state(hub) == "75"
+    assert state(other) == "unavailable"
+    assert state(keypad) == "off"
+    assert state(siren) == "on"
+    assert state(repeater) == "20"
+    assert state(row(0, "sensor", "hub-battery-voltage-0")) == "12"
+    assert state(row(0, "binary_sensor", "keypad-0-tamper")) == "off"

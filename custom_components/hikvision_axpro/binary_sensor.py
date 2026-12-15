@@ -21,9 +21,10 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import HikAxProDataUpdateCoordinator
 from .const import DATA_COORDINATOR, DOMAIN
-from .hik_device import HikDevice
+from .diagnostic_values import binary_reading, strict_bool
 from .entity_discovery import track_diagnostics, track_zone_entities
 from .entity_id import build_entity_id
+from .hik_device import HikDevice
 from .model import (
     MOTION_DETECTOR_TYPES,
     DetectorType,
@@ -106,17 +107,10 @@ def _zone_record(coordinator, zone_id: int):
     return None
 
 
-def _strict_bool(value) -> bool | None:
-    """Real booleans only. False is a state; 0 and 1 are not."""
-    if isinstance(value, bool):
-        return value
-    return None
-
-
 def _zone_flag(zone, field: str) -> bool | None:
     if zone is None:
         return None
-    return _strict_bool(getattr(zone, field, None))
+    return strict_bool(getattr(zone, field, None))
 
 
 def _shock_flag(zone, field: str) -> bool | None:
@@ -126,7 +120,7 @@ def _shock_flag(zone, field: str) -> bool | None:
     nested = getattr(zone, "magnet_shock_current_status", None)
     if nested is None:
         return None
-    return _strict_bool(getattr(nested, field, None))
+    return strict_bool(getattr(nested, field, None))
 
 
 def _motion_on(zone) -> bool | None:
@@ -139,17 +133,8 @@ def _motion_on(zone) -> bool | None:
     return status is Status.TRIGGER
 
 
-# Same two charge words as the remote low-battery sensor. Other strings are unknown.
-_CHARGE_IS_LOW = {"normal": False, "lowPower": True}
-
-
 def _battery_low(zone) -> bool | None:
-    if zone is None:
-        return None
-    charge = getattr(zone, "charge", None)
-    if not isinstance(charge, str):
-        return None
-    return _CHARGE_IS_LOW.get(charge)
+    return binary_reading("battery-low", getattr(zone, "charge", None))
 
 
 def _armed_unlocked(zone) -> bool | None:

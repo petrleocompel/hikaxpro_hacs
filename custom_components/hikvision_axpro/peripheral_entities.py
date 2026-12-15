@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Callable, cast
+from typing import Callable
 
 from homeassistant.components.binary_sensor import (
     DOMAIN as BINARY_SENSOR_DOMAIN,
@@ -20,18 +20,15 @@ from homeassistant.const import (
     SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
     UnitOfTemperature,
 )
-from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.entity import DeviceInfo, EntityCategory
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import HikAxProDataUpdateCoordinator
 from .const import DOMAIN
+from .diagnostic_values import binary_reading, finite_number, nonempty_text, percentage
 from .entity_id import build_entity_id
 from .model import ExtensionModule, Keypad, Repeater, detector_model_to_name
-
-# UI vocabulary for remote charge. Anything else, including a missing field, is unknown.
-_REMOTE_BATTERY_LOW = {"normal": False, "lowPower": True}
 
 
 def _ids(entry_id: str, kind: str, device_id: int) -> set[tuple[str, str]]:
@@ -79,7 +76,7 @@ class HikRemoteBattery(CoordinatorEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool | None:
         remote = self.coordinator.remotes.get(self._remote_id)
-        return _REMOTE_BATTERY_LOW.get(remote.charge) if remote is not None else None
+        return binary_reading("battery-low", remote.charge) if remote is not None else None
 
     @property
     def available(self) -> bool:
@@ -159,13 +156,13 @@ def build_peripheral_binary_sensors(
                         "online",
                         "Online",
                         BinarySensorDeviceClass.CONNECTIVITY,
-                        lambda d: (d.status or "").lower() == "online",
+                        lambda d: d.status,
                     ),
                     (
                         "battery-low",
                         "Battery low",
                         BinarySensorDeviceClass.BATTERY,
-                        lambda d: d.charge == "lowPower",
+                        lambda d: d.charge,
                     ),
                 ],
             )
@@ -185,7 +182,7 @@ def build_peripheral_binary_sensors(
                         "online",
                         "Online",
                         BinarySensorDeviceClass.CONNECTIVITY,
-                        lambda d: (d.status or "").lower() == "online",
+                        lambda d: d.status,
                     ),
                     (
                         "mains",
@@ -197,7 +194,7 @@ def build_peripheral_binary_sensors(
                         "battery-low",
                         "Battery low",
                         BinarySensorDeviceClass.BATTERY,
-                        lambda d: d.charge == "lowPower",
+                        lambda d: d.charge,
                     ),
                 ],
             )
@@ -217,13 +214,13 @@ def build_peripheral_binary_sensors(
                         "online",
                         "Online",
                         BinarySensorDeviceClass.CONNECTIVITY,
-                        lambda d: (d.status or "").lower() == "online",
+                        lambda d: d.status,
                     ),
                     (
                         "battery-low",
                         "Battery low",
                         BinarySensorDeviceClass.BATTERY,
-                        lambda d: d.charge == "lowPower",
+                        lambda d: d.charge,
                     ),
                 ],
             )
@@ -344,13 +341,7 @@ def _bool_entities(coordinator, entry_id, *, kind, device_id, get, specs):
     if device is None or device_id is None:
         return entities
     for key, name, device_class, value_fn in specs:
-        # Only create when the field is present on first sample (or status-derived).
-        sample = value_fn(device)
-        if sample is None and key not in ("online", "battery-low"):
-            continue
-        if key == "battery-low" and getattr(device, "charge", None) is None:
-            continue
-        if key == "online" and getattr(device, "status", None) is None:
+        if value_fn(device) is None:
             continue
         entities.append(
             HikPeripheralBinary(
@@ -423,6 +414,7 @@ class HikPeripheralBinary(CoordinatorEntity, BinarySensorEntity):
         self._device_id = device_id
         self._get = get
         self._value_fn = value_fn
+        self._key = key
         self._attr_unique_id = f"{entry_id}-{kind}-{device_id}-{key}"
         self._attr_name = name
         self._attr_has_entity_name = True
@@ -433,7 +425,28 @@ class HikPeripheralBinary(CoordinatorEntity, BinarySensorEntity):
         )
 
     def _current(self):
-        return self._get(self.coordinator)
+        try:
+            return self._get(self.coordinator)
+        except (AttributeError, TypeError, KeyError):
+            return None
+
+    def _reading(self) -> bool | None:
+        device = self._current()
+        if device is None:
+            return None
+        try:
+            raw = self._value_fn(device)
+        except (AttributeError, TypeError, ValueError):
+            return None
+        return binary_reading(self._key, raw)
+
+    @property
+    def is_on(self) -> bool | None:
+        return self._reading()
+
+    @property
+    def available(self) -> bool:
+        return bool(super().available) and self.is_on is not None
 
     @property
     def device_info(self) -> DeviceInfo:
@@ -448,17 +461,6 @@ class HikPeripheralBinary(CoordinatorEntity, BinarySensorEntity):
             model=detector_model_to_name(model) if model else self._kind.title(),
             sw_version=getattr(device, "version", None),
         )
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        device = self._current()
-        if device is None:
-            self._attr_is_on = None
-            self._attr_available = False
-        else:
-            self._attr_is_on = self._value_fn(device)
-            self._attr_available = True
-        self.async_write_ha_state()
 
 
 class HikPeripheralSensor(CoordinatorEntity, SensorEntity):
@@ -487,12 +489,11 @@ class HikPeripheralSensor(CoordinatorEntity, SensorEntity):
         self._device_id = device_id
         self._get = get
         self._value_fn = value_fn
-        # Avoid reading unset _attr_device_class (HA Entity CachedProperties).
-        self._cast_numeric = device_class in (
-            SensorDeviceClass.BATTERY,
-            SensorDeviceClass.TEMPERATURE,
-            SensorDeviceClass.SIGNAL_STRENGTH,
-        )
+        self._validate = {
+            SensorDeviceClass.BATTERY: percentage,
+            SensorDeviceClass.TEMPERATURE: finite_number,
+            SensorDeviceClass.SIGNAL_STRENGTH: finite_number,
+        }.get(device_class, nonempty_text)
         self._attr_unique_id = f"{entry_id}-{kind}-{device_id}-{key}"
         self._attr_name = name
         self._attr_has_entity_name = True
@@ -508,7 +509,28 @@ class HikPeripheralSensor(CoordinatorEntity, SensorEntity):
         )
 
     def _current(self):
-        return self._get(self.coordinator)
+        try:
+            return self._get(self.coordinator)
+        except (AttributeError, TypeError, KeyError):
+            return None
+
+    def _reading(self) -> int | float | str | None:
+        device = self._current()
+        if device is None:
+            return None
+        try:
+            raw = self._value_fn(device)
+        except (AttributeError, TypeError, ValueError):
+            return None
+        return self._validate(raw)
+
+    @property
+    def native_value(self) -> int | float | str | None:
+        return self._reading()
+
+    @property
+    def available(self) -> bool:
+        return bool(super().available) and self.native_value is not None
 
     @property
     def device_info(self) -> DeviceInfo:
@@ -523,22 +545,3 @@ class HikPeripheralSensor(CoordinatorEntity, SensorEntity):
             model=detector_model_to_name(model) if model else self._kind.title(),
             sw_version=getattr(device, "version", None),
         )
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        device = self._current()
-        if device is None:
-            self._attr_native_value = None
-            self._attr_available = False
-        else:
-            value = self._value_fn(device)
-            if value is None:
-                self._attr_native_value = None
-                self._attr_available = False
-            else:
-                if self._cast_numeric:
-                    self._attr_native_value = cast(float, value)
-                else:
-                    self._attr_native_value = value
-                self._attr_available = True
-        self.async_write_ha_state()

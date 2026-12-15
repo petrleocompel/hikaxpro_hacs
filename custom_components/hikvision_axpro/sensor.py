@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from math import isfinite
 
 from homeassistant.components.sensor import (
     DOMAIN as SENSOR_DOMAIN,
@@ -25,9 +24,10 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import HikAxProDataUpdateCoordinator
 from .const import DATA_COORDINATOR, DOMAIN
-from .hik_device import HikDevice
+from .diagnostic_values import finite_number, nonempty_text, percentage
 from .entity_discovery import track_diagnostics, track_zone_entities
 from .entity_id import build_entity_id
+from .hik_device import HikDevice
 from .model import DetectorType, Status, Zone
 from .host_entities import build_host_sensors
 from .peripheral_entities import (
@@ -88,22 +88,6 @@ _STATUS_ICONS = {
 }
 
 
-def _finite_number(value: object) -> float | int | None:
-    """Return finite numeric values (including 0), rejecting bools and NaN/Inf."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    if isinstance(value, float) and not isfinite(value):
-        return None
-    return value
-
-
-def _nonempty_str(value: object) -> str | None:
-    """Return non-blank string values, rejecting other types."""
-    if isinstance(value, str) and value.strip():
-        return value
-    return None
-
-
 def _zone_status(value: object) -> str | None:
     """Return the Status enum value string when valid, else None."""
     if isinstance(value, Status):
@@ -147,11 +131,9 @@ class _HikZoneSensor(CoordinatorEntity, HikDevice, SensorEntity):
         return (self.coordinator.zones or {}).get(self.zone.id)
 
     def _validate_value(self, value: object) -> float | int | str | None:
-        number = _finite_number(value)
-        if number is not None and self._zone_field in ("humidity", "charge_value"):
-            if not 0 <= number <= 100:
-                return None
-        return number
+        if self._zone_field in ("humidity", "charge_value"):
+            return percentage(value)
+        return finite_number(value)
 
     @property
     def native_value(self) -> float | int | str | None:
@@ -218,7 +200,7 @@ class HikChargeStatus(_HikZoneSensor):
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def _validate_value(self, value: object) -> str | None:
-        return _nonempty_str(value)
+        return nonempty_text(value)
 
 
 class HikSignalInfo(_HikZoneSensor):

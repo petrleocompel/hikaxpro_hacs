@@ -12,6 +12,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import HikAxProDataUpdateCoordinator
 from .const import DOMAIN
+from .diagnostic_values import battery_index
 from .model import DetectorType, Zone, zone_device_model
 
 _LOGGER = logging.getLogger(__name__)
@@ -76,14 +77,13 @@ def _diagnostic_inventory(coordinator: HikAxProDataUpdateCoordinator) -> tuple:
             coordinator.sirens, coordinator.keypads, coordinator.repeaters, coordinator.extensions
         )
     )
-    batteries = tuple(
+    batteries = frozenset(
         (
-            battery["id"],
+            battery_id,
             battery.get("status") is not None,
             battery.get("voltage") is not None,
         )
-        for battery in coordinator.hub_batteries or []
-        if isinstance(battery, dict) and type(battery.get("id")) is int
+        for battery_id, battery in battery_index(coordinator.hub_batteries).items()
     )
     return devices, frozenset(coordinator.remotes), batteries
 

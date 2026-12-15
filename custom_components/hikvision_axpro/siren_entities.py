@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Callable, cast
+from typing import Callable
 
 from homeassistant.components.binary_sensor import (
     DOMAIN as BINARY_SENSOR_DOMAIN,
@@ -20,13 +20,13 @@ from homeassistant.const import (
     SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
     UnitOfTemperature,
 )
-from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.entity import DeviceInfo, EntityCategory
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import HikAxProDataUpdateCoordinator
 from .const import DOMAIN
+from .diagnostic_values import binary_reading, finite_number, nonempty_text, percentage
 from .entity_id import build_entity_id
 from .model import Siren, detector_model_to_name
 
@@ -116,7 +116,7 @@ def build_siren_binary_sensors(
                     key="sounding",
                     name="Sounding",
                     device_class=BinarySensorDeviceClass.SOUND,
-                    value_fn=lambda s: (s.status or "").lower() == "on",
+                    value_fn=lambda s: s.status,
                 )
             )
         if siren.charge is not None:
@@ -128,7 +128,7 @@ def build_siren_binary_sensors(
                     key="battery-low",
                     name="Battery low",
                     device_class=BinarySensorDeviceClass.BATTERY,
-                    value_fn=lambda s: s.charge == "lowPower",
+                    value_fn=lambda s: s.charge,
                     diagnostic=True,
                 )
             )
@@ -231,7 +231,13 @@ class HikSirenEntity(CoordinatorEntity):
         self._ref_id = entry_id
 
     def _current(self) -> Siren | None:
-        return self.coordinator.sirens.get(self.siren_id)
+        sirens = getattr(self.coordinator, "sirens", None)
+        if sirens is None or not hasattr(sirens, "get"):
+            return None
+        try:
+            return sirens.get(self.siren_id)
+        except (AttributeError, TypeError, KeyError):
+            return None
 
     @property
     def device_info(self) -> DeviceInfo:
@@ -260,7 +266,7 @@ class HikSirenBinary(HikSirenEntity, BinarySensorEntity):
         *,
         key: str,
         name: str,
-        value_fn: Callable[[Siren], bool | None],
+        value_fn: Callable[[Siren], object],
         device_class: BinarySensorDeviceClass | None = None,
         diagnostic: bool = False,
     ) -> None:
@@ -284,23 +290,23 @@ class HikSirenBinary(HikSirenEntity, BinarySensorEntity):
             key,
         )
 
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        siren = self._current()
-        if siren is None:
-            self._attr_is_on = None
-            self._attr_available = False
-        else:
-            self._attr_is_on = self._value_fn(siren)
-            self._attr_available = True
-        self.async_write_ha_state()
-
-    @property
-    def is_on(self) -> bool | None:
+    def _reading(self) -> bool | None:
         siren = self._current()
         if siren is None:
             return None
-        return self._value_fn(siren)
+        try:
+            raw = self._value_fn(siren)
+        except (AttributeError, TypeError, ValueError):
+            return None
+        return binary_reading(self._key, raw)
+
+    @property
+    def is_on(self) -> bool | None:
+        return self._reading()
+
+    @property
+    def available(self) -> bool:
+        return bool(super().available) and self.is_on is not None
 
 
 class HikSirenSensor(HikSirenEntity, SensorEntity):
@@ -323,12 +329,11 @@ class HikSirenSensor(HikSirenEntity, SensorEntity):
         super().__init__(coordinator, siren, entry_id)
         self._key = key
         self._value_fn = value_fn
-        # Avoid reading unset _attr_device_class (HA Entity CachedProperties).
-        self._cast_numeric = device_class in (
-            SensorDeviceClass.BATTERY,
-            SensorDeviceClass.TEMPERATURE,
-            SensorDeviceClass.SIGNAL_STRENGTH,
-        )
+        self._validate = {
+            SensorDeviceClass.BATTERY: percentage,
+            SensorDeviceClass.TEMPERATURE: finite_number,
+            SensorDeviceClass.SIGNAL_STRENGTH: finite_number,
+        }.get(device_class, nonempty_text)
         self._attr_unique_id = (
             f"{entry_id}-siren-{self.siren_id}-{key}"
         )
@@ -346,21 +351,20 @@ class HikSirenSensor(HikSirenEntity, SensorEntity):
             SENSOR_DOMAIN, coordinator.device_name, "siren", self.siren_id, key
         )
 
-    @callback
-    def _handle_coordinator_update(self) -> None:
+    def _reading(self) -> int | float | str | None:
         siren = self._current()
         if siren is None:
-            self._attr_native_value = None
-            self._attr_available = False
-        else:
-            value = self._value_fn(siren)
-            if value is None:
-                self._attr_native_value = None
-                self._attr_available = False
-            else:
-                if self._cast_numeric:
-                    self._attr_native_value = cast(float, value)
-                else:
-                    self._attr_native_value = value  # type: ignore[assignment]
-                self._attr_available = True
-        self.async_write_ha_state()
+            return None
+        try:
+            raw = self._value_fn(siren)
+        except (AttributeError, TypeError, ValueError):
+            return None
+        return self._validate(raw)
+
+    @property
+    def native_value(self) -> int | float | str | None:
+        return self._reading()
+
+    @property
+    def available(self) -> bool:
+        return bool(super().available) and self.native_value is not None

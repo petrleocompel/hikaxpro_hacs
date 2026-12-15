@@ -1,6 +1,7 @@
 # Changelog
 
 ## v4.0.0-alpha.3
+- **fix** — Read keypad, repeater, extension, siren and hub battery diagnostics from the current snapshot. Reject ambiguous battery IDs and percentages outside 0–100.
 - **fix** — Show missing zone readings and unknown relay or siren switch states as unavailable. Keep valid zero and false readings and recover when data returns.
 - **feat** — Discover new zones, optional measurements, peripheral diagnostics and hub batteries during a successful refresh without reloading the entry.
 - **fix** — Use the initial coordinator snapshot across all five platforms without requesting another refresh during setup.

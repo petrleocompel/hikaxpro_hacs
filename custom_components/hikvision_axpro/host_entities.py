@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Any
 
 from homeassistant.components.binary_sensor import (
     DOMAIN as BINARY_SENSOR_DOMAIN,
@@ -16,12 +16,12 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import PERCENTAGE, UnitOfElectricPotential
-from homeassistant.core import callback
 from homeassistant.helpers.entity import DeviceInfo, EntityCategory
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import HikAxProDataUpdateCoordinator
 from .const import DOMAIN
+from .diagnostic_values import battery_index, finite_number, nonempty_text, percentage
 from .entity_id import build_entity_id
 from .host_diagnostics import (
     ac_power_is_on,
@@ -46,19 +46,17 @@ def build_host_sensors(
 ) -> list[SensorEntity]:
     """Register host diagnostics and the batteries known at setup."""
     entities: list[SensorEntity] = []
-    batteries = coordinator.hub_batteries or []
-    for battery in batteries:
-        battery_id = battery.get("id", 0)
+    for battery_id, battery in battery_index(coordinator.hub_batteries).items():
         entities.append(
-            HikHubBatteryPercent(coordinator, entry_id, battery_id=int(battery_id))
+            HikHubBatteryPercent(coordinator, entry_id, battery_id=battery_id)
         )
         if battery.get("status") is not None:
             entities.append(
-                HikHubBatteryStatus(coordinator, entry_id, battery_id=int(battery_id))
+                HikHubBatteryStatus(coordinator, entry_id, battery_id=battery_id)
             )
         if battery.get("voltage") is not None:
             entities.append(
-                HikHubBatteryVoltage(coordinator, entry_id, battery_id=int(battery_id))
+                HikHubBatteryVoltage(coordinator, entry_id, battery_id=battery_id)
             )
     entities.append(HikHostStatusSensor(coordinator, entry_id))
     entities.append(HikHostFaultCountSensor(coordinator, entry_id))
@@ -192,13 +190,28 @@ class HikHostTamperBinary(HikPanelEntity, BinarySensorEntity):
 def _battery_node(
     coordinator: HikAxProDataUpdateCoordinator, battery_id: int
 ) -> dict[str, Any] | None:
-    for battery in coordinator.hub_batteries or []:
-        if int(battery.get("id", -1)) == battery_id:
-            return battery
-    return None
+    """Read a battery only when its ID is unique in the current snapshot."""
+    return battery_index(coordinator.hub_batteries).get(battery_id)
 
 
-class HikHubBatteryPercent(HikPanelEntity, SensorEntity):
+class _HubSnapshotSensor(HikPanelEntity, SensorEntity):
+    """Hub battery reading taken from the current coordinator snapshot."""
+
+    _battery_id: int
+
+    def _reading(self) -> int | float | str | None:
+        raise NotImplementedError
+
+    @property
+    def native_value(self) -> int | float | str | None:
+        return self._reading()
+
+    @property
+    def available(self) -> bool:
+        return bool(super().available) and self.native_value is not None
+
+
+class HikHubBatteryPercent(_HubSnapshotSensor):
     """Hub battery percentage from /status/batteries."""
 
     def __init__(
@@ -223,20 +236,14 @@ class HikHubBatteryPercent(HikPanelEntity, SensorEntity):
             SENSOR_DOMAIN, coordinator.device_name, "hub_battery", battery_id
         )
 
-    @callback
-    def _handle_coordinator_update(self) -> None:
+    def _reading(self) -> int | float | None:
         node = _battery_node(self.coordinator, self._battery_id)
-        percent = None if node is None else node.get("percent")
-        if percent is None:
-            self._attr_native_value = None
-            self._attr_available = False
-        else:
-            self._attr_native_value = cast(float, percent)
-            self._attr_available = True
-        self.async_write_ha_state()
+        if node is None:
+            return None
+        return percentage(node.get("percent"))
 
 
-class HikHubBatteryStatus(HikPanelEntity, SensorEntity):
+class HikHubBatteryStatus(_HubSnapshotSensor):
     """Hub battery categorical status."""
 
     def __init__(
@@ -262,16 +269,14 @@ class HikHubBatteryStatus(HikPanelEntity, SensorEntity):
             SENSOR_DOMAIN, coordinator.device_name, "hub_battery_status", battery_id
         )
 
-    @callback
-    def _handle_coordinator_update(self) -> None:
+    def _reading(self) -> str | None:
         node = _battery_node(self.coordinator, self._battery_id)
-        status = None if node is None else node.get("status")
-        self._attr_native_value = status
-        self._attr_available = status is not None
-        self.async_write_ha_state()
+        if node is None:
+            return None
+        return nonempty_text(node.get("status"))
 
 
-class HikHubBatteryVoltage(HikPanelEntity, SensorEntity):
+class HikHubBatteryVoltage(_HubSnapshotSensor):
     """Hub battery voltage."""
 
     def __init__(
@@ -300,14 +305,8 @@ class HikHubBatteryVoltage(HikPanelEntity, SensorEntity):
             SENSOR_DOMAIN, coordinator.device_name, "hub_battery_voltage", battery_id
         )
 
-    @callback
-    def _handle_coordinator_update(self) -> None:
+    def _reading(self) -> int | float | None:
         node = _battery_node(self.coordinator, self._battery_id)
-        voltage = None if node is None else node.get("voltage")
-        if voltage is None:
-            self._attr_native_value = None
-            self._attr_available = False
-        else:
-            self._attr_native_value = cast(float, voltage)
-            self._attr_available = True
-        self.async_write_ha_state()
+        if node is None:
+            return None
+        return finite_number(node.get("voltage"))
