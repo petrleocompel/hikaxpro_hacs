@@ -30,8 +30,12 @@ def track_zone_entities(
 
     def collect() -> list:
         additions = []
-        for zone in (coordinator.zones or {}).values():
-            config = coordinator.devices.get(zone.id)
+        zones = getattr(coordinator, "zones", None)
+        if not isinstance(zones, dict):
+            return additions
+        devices = getattr(coordinator, "devices", None)
+        for zone in zones.values():
+            config = devices.get(zone.id) if isinstance(devices, dict) else None
             detector = (config.detector_type if config else None) or zone.detector_type
             if zone.id not in registered:
                 _LOGGER.debug("Adding zone device %s config", "with" if config else "without")

@@ -27,9 +27,12 @@ from .entity_id import build_entity_id
 from .hik_device import HikDevice
 from .model import (
     MOTION_DETECTOR_TYPES,
+    AccessModuleType,
     DetectorType,
     Status,
     Zone,
+    ZoneAttrib,
+    ZoneConfig,
 )
 from .host_entities import build_host_binary_sensors
 from .peripheral_entities import (
@@ -44,7 +47,11 @@ from .siren_entities import (
 _LOGGER = logging.getLogger(__name__)
 
 
-def _zone_entities(zone: Zone, detector: DetectorType | None):
+def _zone_entities(
+    zone: Zone,
+    detector: DetectorType | None,
+    config: ZoneConfig | None = None,
+):
     """Contact variants share one registry key for the same zone."""
     if zone.magnet_open_status is not None:
         if detector == DetectorType.WIRELESS_EXTERNAL_MAGNET_DETECTOR:
@@ -61,6 +68,12 @@ def _zone_entities(zone: Zone, detector: DetectorType | None):
             yield "magnet-shock", HikMagnetShockDetector
     if detector in MOTION_DETECTOR_TYPES and zone.status is not None:
         yield "motion", HikMotionDetector
+    if (
+        detector is DetectorType.OTHER
+        and _is_local_wired_activity_zone(zone, config)
+        and isinstance(zone.status, Status)
+    ):
+        yield "activity", HikZoneActivity
     if zone.tamper_evident is not None:
         yield "tamper", HikTamperDetection
     if zone.bypassed is not None:
@@ -93,7 +106,15 @@ async def async_setup_entry(
         build_siren_binary_sensors, build_peripheral_binary_sensors, build_host_binary_sensors,
     )
     devices.extend(
-        track_zone_entities(coordinator, entry, device_registry, async_add_entities, _zone_entities)
+        track_zone_entities(
+            coordinator,
+            entry,
+            device_registry,
+            async_add_entities,
+            lambda zone, detector: _zone_entities(
+                zone, detector, _zone_config(coordinator, zone.id)
+            ),
+        )
     )
     _LOGGER.debug("Setting up %s binary sensors", len(devices))
     async_add_entities(devices, False)
@@ -104,6 +125,62 @@ def _zone_record(coordinator, zone_id: int):
     zones = getattr(coordinator, "zones", None)
     if isinstance(zones, dict):
         return zones.get(zone_id)
+    return None
+
+
+def _zone_config(coordinator, zone_id: int):
+    """Current zone configuration snapshot. Id 0 is a real zone; a missing map is absent."""
+    devices = getattr(coordinator, "devices", None)
+    if isinstance(devices, dict):
+        return devices.get(zone_id)
+    return None
+
+
+def _confirmed_enum(zone_value: object, config_value: object, expected: object) -> bool:
+    """Confirm one parsed enum from zone and/or config with no conflicting value."""
+    if config_value is not None and config_value is not expected:
+        return False
+    if zone_value is not None and zone_value is not expected:
+        return False
+    return config_value is expected or zone_value is expected
+
+
+def _is_local_wired_activity_zone(zone, config) -> bool:
+    """True only for a confirmed localTransmitter + other zone with no conflicts."""
+    if zone is None or any(
+        getattr(source, "invalid_zone_mapping", False) for source in (zone, config)
+    ):
+        return False
+    zone_detector = getattr(zone, "detector_type", None)
+    config_detector = getattr(config, "detector_type", None)
+    if not getattr(config, "detector_type_reported", True):
+        config_detector = None
+    if not _confirmed_enum(zone_detector, config_detector, DetectorType.OTHER):
+        return False
+    zone_module = getattr(zone, "access_module_type", None)
+    config_module = getattr(config, "access_module_type", None)
+    if not _confirmed_enum(
+        zone_module, config_module, AccessModuleType.LOCAL_TRANSMITTER
+    ):
+        return False
+    zone_attrib = getattr(zone, "zone_attrib", None)
+    config_attrib = getattr(config, "zone_attrib", None)
+    if config_attrib is not None and config_attrib is not ZoneAttrib.WIRED:
+        return False
+    if zone_attrib is not None and zone_attrib is not ZoneAttrib.WIRED:
+        return False
+    return True
+
+
+def _wired_activity_on(zone, config) -> bool | None:
+    """Trigger is on, online is off; any other status or unconfirmed zone is unknown."""
+    if not _is_local_wired_activity_zone(zone, config):
+        return None
+    status = getattr(zone, "status", None)
+    if status is Status.TRIGGER:
+        return True
+    if status is Status.ONLINE:
+        return False
     return None
 
 
@@ -171,7 +248,7 @@ class _HikZoneBinary(CoordinatorEntity, HikDevice, BinarySensorEntity):
         entry_id: str,
         *,
         key: str,
-        device_class: BinarySensorDeviceClass,
+        device_class: BinarySensorDeviceClass | None = None,
         icon: str | None = None,
         diagnostic: bool = False,
     ) -> None:
@@ -351,6 +428,29 @@ class HikMotionDetector(_HikZoneBinary):
 
     def _value(self, zone) -> bool | None:
         return _motion_on(zone)
+
+
+class HikZoneActivity(_HikZoneBinary):
+    """Generic activity binary sensor for confirmed local wired zones."""
+
+    def __init__(
+        self, coordinator: HikAxProDataUpdateCoordinator, zone: Zone, entry_id: str
+    ) -> None:
+        """Create the entity with a DataUpdateCoordinator."""
+        super().__init__(
+            coordinator,
+            zone,
+            entry_id,
+            key="activity",
+            device_class=None,
+        )
+
+    @property
+    def name(self) -> str | None:
+        return "Activity"
+
+    def _value(self, zone) -> bool | None:
+        return _wired_activity_on(zone, _zone_config(self.coordinator, self.zone.id))
 
 
 class HikTamperDetection(_HikZoneBinary):

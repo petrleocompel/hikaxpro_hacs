@@ -373,6 +373,7 @@ class Zone:
     work_mode: Optional[str] = None
     polling_option_enable: Optional[bool] = None
     associate_relay_cfg: Optional[List[Any]] = None
+    invalid_zone_mapping: bool = False
 
     @staticmethod
     def from_dict(obj: Any) -> 'Zone':
@@ -432,10 +433,12 @@ class Zone:
         except:
             _warn_rejected("zone", "status")
             status = None
+        invalid_zone_mapping = False
         try:
             detector_type = from_union([DetectorType, from_none], obj.get("detectorType"))
         except:
             _warn_rejected("zone", "detectorType")
+            invalid_zone_mapping = True
             detector_type = None
         try:
             zone_type = from_union([ZoneType, from_none], obj.get("zoneType"))
@@ -446,11 +449,13 @@ class Zone:
             zone_attrib = from_union([ZoneAttrib, from_none], obj.get("zoneAttrib"))
         except:
             _warn_rejected("zone", "zoneAttrib")
+            invalid_zone_mapping = True
             zone_attrib = None
         try:
             access_module_type = from_union([AccessModuleType, from_none], obj.get("accessModuleType"))
         except:
             _warn_rejected("zone", "accessModuleType")
+            invalid_zone_mapping = True
             access_module_type = None
         try:
             magnet_shock_current_status = from_union([MagnetShockCurrentStatus.from_dict, from_none], obj.get("MagnetShockCurrentStatus"))
@@ -464,7 +469,8 @@ class Zone:
                     magnet_open_status, input_list, is_support_add_type, access_module_type, module_channel,
                     magnet_shock_current_status, sensor_status, real_signal, signal_type, is_masking,
                     anti_masking_enabled, mounting_type, module_type, related_access_module_id,
-                    water_detector_alarm, health_status, work_mode, polling_option_enable, associate_relay_cfg)
+                    water_detector_alarm, health_status, work_mode, polling_option_enable, associate_relay_cfg,
+                    invalid_zone_mapping=invalid_zone_mapping)
 
     def to_dict(self) -> dict:
         result: dict = {}
@@ -894,16 +900,24 @@ class ZoneConfig:
     support_linkage_keypad_list: Optional[List[Any]] = None
     # Panels may send a single keypad id (int) or a list of ids
     related_keypad_no: Optional[Union[int, List[int]]] = None
+    # Keep the legacy OTHER fallback for existing consumers. It cannot
+    # establish the detector type for discovery when the field was absent.
+    detector_type_reported: bool = True
+    invalid_zone_mapping: bool = False
 
     @staticmethod
     def from_dict(obj: Any) -> 'ZoneConfig':
         assert isinstance(obj, dict)
         id = from_int(obj.get("id"))
         zone_name = from_str(obj.get("zoneName"))
+        invalid_zone_mapping = False
+        detector_type_reported = obj.get("detectorType") is not None
         try:
             detector_type = DetectorType(obj.get("detectorType"))
         except:
             _warn_rejected("zone config", "detectorType")
+            invalid_zone_mapping = detector_type_reported
+            detector_type_reported = False
             detector_type = DetectorType.OTHER
         try:
             zone_type = from_union([ZoneType, from_none], obj.get("zoneType"))
@@ -991,6 +1005,7 @@ class ZoneConfig:
             access_module_type = from_union([AccessModuleType, from_none], obj.get("accessModuleType"))
         except:
             _warn_rejected("zone config", "accessModuleType")
+            invalid_zone_mapping = True
             access_module_type = None
         delay_time = from_union([from_int, from_none], obj.get("delayTime"))
         timeout_limit = from_union([from_bool, from_none], obj.get("timeoutLimit"))
@@ -1069,6 +1084,8 @@ class ZoneConfig:
             module_type,
             support_linkage_keypad_list,
             related_keypad_no,
+            detector_type_reported=detector_type_reported,
+            invalid_zone_mapping=invalid_zone_mapping,
         )
 
     def to_dict(self) -> dict:
