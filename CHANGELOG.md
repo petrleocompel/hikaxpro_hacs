@@ -1,5 +1,11 @@
 # Changelog
 
+## v4.0.0-alpha.4
+- **fix** — Discard timed-out or cancelled refreshes. Stop between requests and prevent overlapping status reads on the same coordinator.
+- **feat** — Include the duration and logical read count of the latest successful refresh in per-entry diagnostics.
+- **fix** — Report connection errors from the client in both configuration forms and omit transport error details from setup tracebacks.
+- **feat** — Check copied Home Assistant registry files for v4 migration conflicts offline. See the [preflight instructions](docs/V4.md#check-copied-registries).
+
 ## v4.0.0-alpha.3
 - **fix** — Read keypad, repeater, extension, siren and hub battery diagnostics from the current snapshot. Reject ambiguous battery IDs and percentages outside 0–100.
 - **fix** — Show missing zone readings and unknown relay or siren switch states as unavailable. Keep valid zero and false readings and recover when data returns.

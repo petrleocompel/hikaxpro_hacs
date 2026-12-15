@@ -2,7 +2,8 @@
 HACS repository of Hikvision Ax Pro integration for home assistant
 
 > **v4 preview** — Before upgrading, make a full Home Assistant backup and
-> read [the migration guide](docs/V4.md). Keep your existing config entries.
+> read [the migration guide](docs/V4.md). You can [check copied registries](docs/V4.md#check-copied-registries)
+> offline before upgrading. Keep your existing config entries.
 > With more than one configured panel, specify `config_entry_id` in each
 > panel service call. A code-only downgrade cannot restore the old registry.
 

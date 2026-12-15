@@ -99,7 +99,7 @@ and cannot establish button presses.
 
 ## P2 · Reduce duplicate polling without losing fields
 
-A normal successful `_update_data()` currently issues six logical status
+A normal successful `_collect_status()` currently issues six logical status
 reads. These are `subSystems`, `zones`, `exDevStatus`, `host`, `acPowerStatus`
 and `batteries`. Setup, authentication, retries and command refreshes are
 outside this count.
@@ -111,6 +111,12 @@ records agreement, disagreement, empty data or missing evidence on each
 successful refresh. Record these labels separately for each model during
 read-only verification. Check freshness over naturally occurring changes
 before choosing which status reads to remove.
+
+Alpha 4 adds [refresh measurements](V4.md#what-changes-in-400-alpha4).
+During later verification, collect the existing diagnostic summary for
+each panel at the normal interval. Compare `logical_reads`, `duration_ms`
+and `read_ms` with `poll_comparison`. Do not trigger extra refreshes to
+obtain samples. A late response is discarded after timeout.
 
 | Candidate | Evidence and decision |
 | --- | --- |
