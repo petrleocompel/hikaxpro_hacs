@@ -26,6 +26,7 @@ from custom_components.hikvision_axpro.host_diagnostics import (
     AC_SOURCE_INVALID,
     AC_SOURCE_MISSING,
     AC_SOURCE_REQUEST_FAILED,
+    AC_SOURCE_SKIPPED,
     AC_SOURCE_STATUSES,
     AC_SOURCE_VALID,
     ac_power_is_on,
@@ -36,6 +37,7 @@ from custom_components.hikvision_axpro.host_diagnostics import (
 )
 from custom_components.hikvision_axpro.poll_comparison import (
     COMPARISON_LABELS,
+    COMPARISON_SKIPPED,
     compare_poll_sources,
 )
 from custom_components.hikvision_axpro.poll_statistics import PollStatistics
@@ -83,6 +85,9 @@ def test_classify_direct_ac(payload, request_failed, expected):
     label = classify_direct_ac(payload, request_failed=request_failed)
     assert label == expected
     assert label in AC_SOURCE_STATUSES
+    skipped_label = classify_direct_ac(payload, request_failed=request_failed, skipped=True)
+    assert skipped_label == AC_SOURCE_SKIPPED
+    assert skipped_label in AC_SOURCE_STATUSES
 
 
 @pytest.mark.parametrize(
@@ -161,6 +166,12 @@ def test_ac_classification_is_independent_and_preserves_fallback_and_comparison(
     assert compare_poll_sources(host_true, None, None, direct_false)["ac_power"] == "different"
     assert compare_poll_sources(host_false, None, None, direct_false)["ac_power"] == "match"
 
+    # Deliberate skip is distinct from failure, missing data, and real comparisons.
+    assert classify_ac_sources(None, host_false, direct_skipped=True) == {
+        "direct": "skipped", "host": "valid",
+    }
+    assert compare_poll_sources(host_false, None, None, None, ac_skipped=True)["ac_power"] == COMPARISON_SKIPPED
+
 
 def _fake_snapshot(
     *,
@@ -222,23 +233,33 @@ def test_poll_statistics_unit_bounded_allowlisted_and_fresh_copies():
     stats.record_success(
         _fake_snapshot(
             duration_ms=11,
-            read_ms={"areas": 3, "zones": 4},
+            read_ms={"areas": 3, "zones": 4, "ac_power": 8},
             poll_comparison={"ac_power": "different", "peripherals": "both_empty"},
             ac_sources={"direct": "request_failed", "host": "missing"},
         )
     )
+    stats.record_success(
+        _fake_snapshot(
+            duration_ms=12,
+            read_ms={"areas": 4, "zones": 5},
+            poll_comparison={"ac_power": "skipped"},
+            ac_sources={"direct": "skipped", "host": "valid"},
+        )
+    )
     snap = stats.snapshot()
-    assert snap["successes"] == 2
+    assert snap["successes"] == 3
     assert snap["failures"] == 2
-    assert snap["avg_duration_ms"] == 10.5
-    assert snap["avg_read_ms"] == {"areas": 2.5, "zones": 3.5}
-    assert snap["poll_comparison"]["ac_power"] == {"match": 1, "different": 1, "unavailable": 0}
+    assert snap["avg_duration_ms"] == 11.0
+    assert snap["avg_read_ms"] == {"areas": 3.0, "zones": 4.0, "ac_power": 8.0}
+    assert snap["poll_comparison"]["ac_power"] == {
+        "match": 1, "different": 1, "unavailable": 0, "skipped": 1,
+    }
     assert snap["poll_comparison"]["peripherals"]["both_empty"] == 1
     assert snap["ac_sources"]["direct"] == {
-        "valid": 1, "missing": 0, "invalid": 0, "request_failed": 1,
+        "valid": 1, "missing": 0, "invalid": 0, "request_failed": 1, "skipped": 1,
     }
     assert snap["ac_sources"]["host"] == {
-        "valid": 0, "missing": 1, "invalid": 0, "request_failed": 0,
+        "valid": 1, "missing": 1, "invalid": 0, "request_failed": 0, "skipped": 0,
     }
     assert "private" not in json.dumps(snap)
 
@@ -247,7 +268,7 @@ def test_poll_statistics_unit_bounded_allowlisted_and_fresh_copies():
     snap["poll_comparison"]["ac_power"]["match"] = 999
     snap["ac_sources"]["direct"]["valid"] = 999
     fresh = stats.snapshot()
-    assert fresh["avg_read_ms"] == {"areas": 2.5, "zones": 3.5}
+    assert fresh["avg_read_ms"] == {"areas": 3.0, "zones": 4.0, "ac_power": 8.0}
     assert fresh["poll_comparison"]["ac_power"]["match"] == 1
     assert fresh["ac_sources"]["direct"]["valid"] == 1
 
@@ -266,7 +287,7 @@ def test_poll_statistics_unit_bounded_allowlisted_and_fresh_copies():
             )
         )
     bounded = stats.snapshot()
-    assert bounded["successes"] == 252
+    assert bounded["successes"] == 253
     assert set(bounded["avg_read_ms"]) == set(READ_SECTIONS)
     assert set(bounded["poll_comparison"]) == set(COMPARISON_LABELS)
     assert set(bounded["ac_sources"]) == {"direct", "host"}
@@ -377,14 +398,16 @@ async def _exercise_statistics(folder):
             await module.async_setup_entry(hass, target_entry, lambda *_a, **_k: None)
         assert panel.calls == before
 
-    # Deterministic per-read and total durations across 6 accepted refreshes.
+    # Deterministic per-read and total durations across 6 accepted refreshes:
+    # Refreshes 1 and 6 skip direct AC (5 reads); refreshes 2-5 fall back (6 reads).
+    five_sections = tuple(section for section in READ_SECTIONS if section != "ac_power")
     read_durations_ms = [
-        [10, 20, 30, 40, 50, 60],  # init (total 210 -> we set total 220)
-        [12, 22, 32, 42, 52, 62],  # refresh 2 (total 230)
-        [14, 24, 34, 44, 54, 64],  # refresh 3 (total 240)
-        [16, 26, 36, 46, 56, 66],  # refresh 4 (total 250)
-        [18, 28, 38, 48, 58, 68],  # refresh 5 (total 260)
-        [20, 30, 40, 50, 60, 70],  # refresh 6 after failures (total 270)
+        [10, 20, 30, 40, 60],      # init: host ACConnect=False -> 5 reads (ac_power skipped)
+        [12, 22, 32, 42, 52, 62],  # refresh 2: host missing AC -> 6 reads (direct 404)
+        [14, 24, 34, 44, 54, 64],  # refresh 3: host missing AC -> 6 reads (direct {})
+        [16, 26, 36, 46, 56, 66],  # refresh 4: host [] -> 6 reads (direct invalid)
+        [18, 28, 38, 48, 58, 68],  # refresh 5: host TimeoutError -> 6 reads (direct False)
+        [20, 30, 40, 50, 70],      # refresh 6 after failures: host ACConnect=True -> 5 reads
     ]
     total_durations_ms = [220, 230, 240, 250, 260, 270]
     read_ns = []
@@ -405,7 +428,8 @@ async def _exercise_statistics(folder):
     def next_total_ns():
         return next(total_ticks, 0)
 
-    status_cycle = ["areas", "zone_status", "exDevStatus", "host", "acPowerStatus", "batteries"]
+    status_cycle_five = ["areas", "zone_status", "exDevStatus", "host", "batteries"]
+    status_cycle_six = ["areas", "zone_status", "exDevStatus", "host", "acPowerStatus", "batteries"]
     read_diag = diagnostics.async_get_config_entry_diagnostics
 
     def assert_private(report: dict) -> None:
@@ -423,11 +447,11 @@ async def _exercise_statistics(folder):
             patch("custom_components.hikvision_axpro.refresh.monotonic_ns", side_effect=next_read_ns),
             patch.object(integration, "monotonic_ns", side_effect=next_total_ns),
         ):
-            # 1. Initial setup snapshot counted exactly once.
+            # 1. Initial setup snapshot counted exactly once; valid host False skips direct AC.
             assert await integration.async_setup_entry(hass, entry)
             coord = hass.data[DOMAIN][entry.entry_id][DATA_COORDINATOR]
             assert panel.calls == [
-                "interface", "deviceInfo", "zones", "outputs", "capabilities", *status_cycle,
+                "interface", "deviceInfo", "zones", "outputs", "capabilities", *status_cycle_five,
             ]
             before = panel.calls.copy()
             report = await read_diag(hass, entry)
@@ -435,39 +459,50 @@ async def _exercise_statistics(folder):
             assert_private(report)
             assert report["refresh"] == {
                 "duration_ms": 220,
-                "logical_reads": 6,
-                "read_ms": dict(zip(READ_SECTIONS, read_durations_ms[0])),
+                "logical_reads": 5,
+                "read_ms": dict(zip(five_sections, read_durations_ms[0])),
             }
             assert report["poll_comparison"] == {
-                "ac_power": "match", "hub_batteries": "match", "peripherals": "match",
+                "ac_power": "skipped", "hub_batteries": "match", "peripherals": "match",
             }
-            assert report["ac_sources"] == {"direct": "valid", "host": "valid"}
+            assert report["ac_sources"] == {"direct": "skipped", "host": "valid"}
             assert report["poll_statistics"]["successes"] == 1
             assert report["poll_statistics"]["failures"] == 0
             assert report["poll_statistics"]["avg_duration_ms"] == 220.0
+            assert "ac_power" not in report["poll_statistics"]["avg_read_ms"]
+            assert coord.ac_power_status is None
             assert ac_power_is_on(coord.ac_power_status, coord.host_status_node) is False
 
-            # 2. Direct AC HTTP 404 -> request_failed; host ACConnect=False fallback preserved.
+            # 2. Host omits ACConnect -> fallback direct AC HTTP 404 -> request_failed; never reuses prior host AC.
             panel.calls.clear()
+            panel.use_custom_host = True
+            panel.host_payload = {
+                "AlarmHostStatus": {
+                    "HostStatus": {"faultNum": 0, "tamperEvident": False},
+                    "BatteryList": deepcopy(panel.batteries_host),
+                    "ExDevStatus": deepcopy(panel.peripherals_host),
+                }
+            }
             panel.ac_status = 404
             panel.ac_payload = None
             await coord.async_refresh()
-            assert panel.calls == status_cycle
-            assert ac_power_is_on(coord.ac_power_status, coord.host_status_node) is False
+            assert panel.calls == status_cycle_six
+            assert ac_power_is_on(coord.ac_power_status, coord.host_status_node) is None
             report = await read_diag(hass, entry)
-            assert report["ac_sources"] == {"direct": "request_failed", "host": "valid"}
+            assert report["refresh"]["logical_reads"] == 6
+            assert report["ac_sources"] == {"direct": "request_failed", "host": "missing"}
             assert report["poll_comparison"]["ac_power"] == "unavailable"
 
-            # 3. Direct AC HTTP 200 missing fields ({}); peripherals differ; host fallback preserved.
+            # 3. Host omits ACConnect + direct AC HTTP 200 missing fields ({}); peripherals differ.
             panel.calls.clear()
             panel.ac_status = 200
             panel.ac_payload = {"ACPowerStatus": {}}
             panel.peripherals_direct["RemoteList"][0]["Remote"]["charge"] = "lowPower"
             await coord.async_refresh()
-            assert panel.calls == status_cycle
-            assert ac_power_is_on(coord.ac_power_status, coord.host_status_node) is False
+            assert panel.calls == status_cycle_six
+            assert ac_power_is_on(coord.ac_power_status, coord.host_status_node) is None
             report = await read_diag(hass, entry)
-            assert report["ac_sources"] == {"direct": "missing", "host": "valid"}
+            assert report["ac_sources"] == {"direct": "missing", "host": "missing"}
             assert report["poll_comparison"]["peripherals"] == "different"
 
             # 4. Malformed direct value + malformed non-dict host + empty battery lists.
@@ -477,7 +512,7 @@ async def _exercise_statistics(folder):
             panel.host_payload = []
             panel.batteries_direct = []
             await coord.async_refresh()
-            assert panel.calls == status_cycle
+            assert panel.calls == status_cycle_six
             assert ac_power_is_on(coord.ac_power_status, coord.host_status_node) is None
             report = await read_diag(hass, entry)
             assert_private(report)
@@ -494,7 +529,8 @@ async def _exercise_statistics(folder):
             panel.ac_payload = {"ACPowerStatus": {"connect": False}}
             panel.host_error = TimeoutError("secret-host-timeout 192.0.2.11")
             await coord.async_refresh()
-            assert panel.calls == status_cycle
+            assert panel.calls == status_cycle_six
+            assert coord.ac_power_status == {"ACPowerStatus": {"connect": False}}
             assert ac_power_is_on(coord.ac_power_status, coord.host_status_node) is False
             report = await read_diag(hass, entry)
             assert_private(report)
@@ -543,14 +579,17 @@ async def _exercise_statistics(folder):
                 assert coord.poll_statistics.failures == 3
                 assert coord.poll_statistics.successes == 5
 
-            # 9. Recovery: denominators must use successes (6), NOT successes + failures (9).
+            # 9. Recovery back to valid host ACConnect=True -> skips direct AC, clears stale direct False.
+            # Denominators: 6 for always-run reads, 4 for direct ac_power (never 6 or 9).
             panel.fail_error = None
-            panel.ac_payload = {"ACPowerStatus": {"connect": "normal"}}
-            panel.host_ac = False  # direct True vs host False -> different
+            panel.ac_payload = {"ACPowerStatus": {"connect": False}}
+            panel.host_ac = True
             panel.calls.clear()
             await coord.async_refresh()
             assert coord.last_update_success
-            assert panel.calls == status_cycle
+            assert panel.calls == status_cycle_five
+            assert coord.ac_power_status is None
+            assert ac_power_is_on(coord.ac_power_status, coord.host_status_node) is True
             before = panel.calls.copy()
             recovered = await read_diag(hass, entry)
             assert panel.calls == before
@@ -560,33 +599,39 @@ async def _exercise_statistics(folder):
             assert stats["successes"] == 6
             assert stats["failures"] == 3
             assert stats["avg_duration_ms"] == round(sum(total_durations_ms) / 6, 2)
-            assert stats["avg_read_ms"] == {
-                section: round(sum(batch[idx] for batch in read_durations_ms) / 6, 2)
-                for idx, section in enumerate(READ_SECTIONS)
+            expected_avg_read_ms = {
+                "areas": round(sum(b[0] for b in read_durations_ms) / 6, 2),
+                "zones": round(sum(b[1] for b in read_durations_ms) / 6, 2),
+                "peripherals": round(sum(b[2] for b in read_durations_ms) / 6, 2),
+                "host": round(sum(b[3] for b in read_durations_ms) / 6, 2),
+                "ac_power": round(sum(b[4] for b in read_durations_ms[1:5]) / 4, 2),
+                "hub_batteries": round(sum(b[-1] for b in read_durations_ms) / 6, 2),
             }
+            assert stats["avg_read_ms"] == expected_avg_read_ms
             assert stats["poll_comparison"] == {
-                "ac_power": {"match": 1, "different": 1, "unavailable": 4},
+                "ac_power": {"match": 0, "different": 0, "unavailable": 4, "skipped": 2},
                 "hub_batteries": {"match": 3, "different": 0, "both_empty": 1, "unavailable": 2},
                 "peripherals": {"match": 3, "different": 1, "both_empty": 0, "unavailable": 2},
             }
             assert stats["ac_sources"] == {
-                "direct": {"valid": 3, "missing": 1, "invalid": 1, "request_failed": 1},
-                "host": {"valid": 4, "missing": 0, "invalid": 1, "request_failed": 1},
+                "direct": {"valid": 1, "missing": 1, "invalid": 1, "request_failed": 1, "skipped": 2},
+                "host": {"valid": 2, "missing": 2, "invalid": 1, "request_failed": 1, "skipped": 0},
             }
-            assert recovered["ac_sources"] == {"direct": "valid", "host": "valid"}
+            assert recovered["ac_sources"] == {"direct": "skipped", "host": "valid"}
             assert recovered["poll_comparison"] == {
-                "ac_power": "different", "hub_batteries": "both_empty", "peripherals": "match",
+                "ac_power": "skipped", "hub_batteries": "both_empty", "peripherals": "match",
             }
+            assert recovered["refresh"]["logical_reads"] == 5
+            assert "ac_power" not in recovered["refresh"]["read_ms"]
 
             # Mutating returned diagnostics leaves coordinator state untouched.
-            expected_avg_read_ms = dict(stats["avg_read_ms"])
             recovered["poll_statistics"]["avg_read_ms"].clear()
-            recovered["poll_statistics"]["poll_comparison"]["ac_power"]["match"] = 999
+            recovered["poll_statistics"]["poll_comparison"]["ac_power"]["skipped"] = 999
             recovered["ac_sources"].clear()
             again = await read_diag(hass, entry)
             assert again["poll_statistics"]["avg_read_ms"] == expected_avg_read_ms
-            assert again["poll_statistics"]["poll_comparison"]["ac_power"]["match"] == 1
-            assert again["ac_sources"] == {"direct": "valid", "host": "valid"}
+            assert again["poll_statistics"]["poll_comparison"]["ac_power"]["skipped"] == 2
+            assert again["ac_sources"] == {"direct": "skipped", "host": "valid"}
     finally:
         await entry._async_process_on_unload(hass)
         await hass.async_stop(force=True)
@@ -624,7 +669,7 @@ async def _exercise_abandoned_stats(folder, cancel: bool):
 
     try:
         with (
-            patch("custom_components.hikvision_axpro.refresh.monotonic_ns", side_effect=[0, 5_000_000] * 6),
+            patch("custom_components.hikvision_axpro.refresh.monotonic_ns", side_effect=[0, 5_000_000] * 5),
             patch.object(integration, "monotonic_ns", side_effect=[0, 40_000_000]),
         ):
             await coord._async_update_data()
@@ -674,7 +719,7 @@ async def _exercise_abandoned_stats(folder, cancel: bool):
 
         # Subsequent accepted refresh averages ONLY the 2 accepted samples.
         with (
-            patch("custom_components.hikvision_axpro.refresh.monotonic_ns", side_effect=[0, 15_000_000] * 6),
+            patch("custom_components.hikvision_axpro.refresh.monotonic_ns", side_effect=[0, 15_000_000] * 5),
             patch.object(integration, "monotonic_ns", side_effect=[0, 60_000_000]),
         ):
             await coord._async_update_data()
@@ -682,7 +727,9 @@ async def _exercise_abandoned_stats(folder, cancel: bool):
         assert final["successes"] == 2
         assert final["failures"] == expected_failures
         assert final["avg_duration_ms"] == 50.0
-        assert final["avg_read_ms"] == dict.fromkeys(READ_SECTIONS, 10.0)
+        assert final["avg_read_ms"] == dict.fromkeys(
+            (section for section in READ_SECTIONS if section != "ac_power"), 10.0
+        )
     finally:
         release.set()
         await hass.async_stop(force=True)
@@ -695,6 +742,8 @@ def test_entry_isolation_and_reset_on_reload(tmp_path):
 async def _exercise_isolation_and_reload(folder):
     hass, _, _ = await _load(folder)
     first_panel, second_panel = _StatsPanel(1), _StatsPanel(2)
+    second_panel.use_custom_host = True
+    second_panel.host_payload = {"AlarmHostStatus": {"HostStatus": {"faultNum": 0, "tamperEvident": False}}}
     second_panel.ac_status = 404
     second_panel.ac_payload = None
     first_entry, second_entry = _entry(first_panel, 1), _entry(second_panel, 2)
@@ -727,10 +776,10 @@ async def _exercise_isolation_and_reload(folder):
             second_diag = await read_diag(hass, second_entry)
             assert first_diag["poll_statistics"]["successes"] == 3
             assert first_diag["poll_statistics"]["failures"] == 1
-            assert first_diag["ac_sources"] == {"direct": "valid", "host": "valid"}
+            assert first_diag["ac_sources"] == {"direct": "skipped", "host": "valid"}
             assert second_diag["poll_statistics"]["successes"] == 1
             assert second_diag["poll_statistics"]["failures"] == 0
-            assert second_diag["ac_sources"] == {"direct": "request_failed", "host": "valid"}
+            assert second_diag["ac_sources"] == {"direct": "request_failed", "host": "missing"}
 
             # Unload entry 1, fail a setup retry, then reload entry 1.
             second_calls_before = second_panel.calls.copy()
@@ -751,10 +800,10 @@ async def _exercise_isolation_and_reload(folder):
             assert reloaded["poll_statistics"]["successes"] == 1
             assert reloaded["poll_statistics"]["failures"] == 0
             assert reloaded["poll_statistics"]["poll_comparison"]["ac_power"] == {
-                "match": 1, "different": 0, "unavailable": 0,
+                "match": 0, "different": 0, "unavailable": 0, "skipped": 1,
             }
             assert reloaded["poll_statistics"]["ac_sources"]["direct"] == {
-                "valid": 1, "missing": 0, "invalid": 0, "request_failed": 0,
+                "valid": 0, "missing": 0, "invalid": 0, "request_failed": 0, "skipped": 1,
             }
 
             # Entry 2 remained completely isolated and made zero extra requests.
@@ -789,7 +838,10 @@ async def _exercise_ac_error(folder, ac_error: Exception):
 
     hass, _, _ = await _load(folder)
     panel = _StatsPanel(1)
-    panel.host_ac = False
+    panel.use_custom_host = True
+    panel.host_payload = {
+        "AlarmHostStatus": {"HostStatus": {"faultNum": 0, "tamperEvident": False}}
+    }
     panel.ac_error = ac_error
     coord = integration.HikAxProDataUpdateCoordinator(
         hass, panel, panel.mac, False, None, False, None, 30,
@@ -800,18 +852,18 @@ async def _exercise_ac_error(folder, ac_error: Exception):
         await coord.async_refresh()
         assert coord.last_update_success is True
         entity = HikAcPowerBinary(coord, entry.entry_id)
-        assert entity.available is True
-        assert entity.is_on is False
+        assert entity.available is False
+        assert entity.is_on is None
         report = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
         blob = json.dumps(report)
         assert "secret" not in blob and panel.host not in blob and entry.entry_id not in blob
-        assert report["ac_sources"] == {"direct": "request_failed", "host": "valid"}
+        assert report["ac_sources"] == {"direct": "request_failed", "host": "missing"}
         assert report["poll_comparison"]["ac_power"] == "unavailable"
         assert report["poll_statistics"]["ac_sources"]["direct"] == {
-            "valid": 0, "missing": 0, "invalid": 0, "request_failed": 1,
+            "valid": 0, "missing": 0, "invalid": 0, "request_failed": 1, "skipped": 0,
         }
         assert report["poll_statistics"]["ac_sources"]["host"] == {
-            "valid": 1, "missing": 0, "invalid": 0, "request_failed": 0,
+            "valid": 0, "missing": 1, "invalid": 0, "request_failed": 0, "skipped": 0,
         }
     finally:
         await hass.async_stop(force=True)

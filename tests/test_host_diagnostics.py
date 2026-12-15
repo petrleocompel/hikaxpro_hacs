@@ -675,12 +675,11 @@ def _coordinator(axpro: _AxPro) -> Any:
     )
 
 
-_FULL_REFRESH = [
+_HOST_AC_REFRESH = [
     "subsystem_status",
     "zone_status",
     "http://192.0.2.10/ISAPI/SecurityCP/status/exDevStatus",
     "host_status",
-    "http://192.0.2.10/ISAPI/SecurityCP/status/acPowerStatus",
     "http://192.0.2.10/ISAPI/SecurityCP/status/batteries",
 ]
 
@@ -689,7 +688,7 @@ def test_refresh_makes_no_additional_requests() -> None:
     axpro = _AxPro()
     coordinator = _coordinator(axpro)
     coordinator._update_data()
-    assert axpro.calls == _FULL_REFRESH
+    assert axpro.calls == _HOST_AC_REFRESH
     assert coordinator.host_status is axpro.host_payload
     alarm = coordinator.host_status["AlarmHostStatus"]
     assert coordinator.host_status_node is alarm["HostStatus"]
@@ -699,7 +698,7 @@ def test_refresh_makes_no_additional_requests() -> None:
     axpro.calls.clear()
     axpro.host_payload = copy.deepcopy(PANEL_B)
     coordinator._update_data()
-    assert axpro.calls == _FULL_REFRESH
+    assert axpro.calls == _HOST_AC_REFRESH
 
 
 def test_optional_sections_can_disappear_during_refresh() -> None:

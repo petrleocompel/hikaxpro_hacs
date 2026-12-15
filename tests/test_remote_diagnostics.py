@@ -192,12 +192,11 @@ class _AxPro:
         raise AssertionError(f"unexpected request {endpoint}")
 
 
-_FULL_REFRESH = [
+_HOST_AC_REFRESH = [
     "subsystem_status",
     "zone_status",
     EXDEV_URL,
     "host_status",
-    f"http://{HOST}/ISAPI/SecurityCP/status/acPowerStatus",
     f"http://{HOST}/ISAPI/SecurityCP/status/batteries",
 ]
 
@@ -231,7 +230,7 @@ def _refresh(coordinator: Any, axpro: _AxPro, exdev: dict[str, Any]) -> None:
     axpro.exdev = exdev
     before = len(axpro.calls)
     coordinator._update_data()
-    assert axpro.calls[before:] == _FULL_REFRESH
+    assert axpro.calls[before:] == _HOST_AC_REFRESH
     assert axpro.calls[before:].count(EXDEV_URL) == 1
 
 
@@ -283,7 +282,7 @@ def test_charge_states_and_missing_remote_recover_without_another_poll() -> None
     axpro = _AxPro(_panel_body(_sample_remotes()))
     coordinator = _coordinator(axpro)
     coordinator._update_data()
-    assert axpro.calls == _FULL_REFRESH
+    assert axpro.calls == _HOST_AC_REFRESH
     assert sorted(coordinator.remotes) == [1, 2, 3, 4, 6]
     assert 99 not in coordinator.remotes
     assert coordinator.relays_status[5].status == "on"
@@ -469,7 +468,7 @@ def test_same_name_panels_keep_separate_devices_and_existing_ids(caplog) -> None
     )
     panel_a.calls.clear()
     coord_a._update_data()
-    assert panel_a.calls == _FULL_REFRESH
+    assert panel_a.calls == _HOST_AC_REFRESH
     _push([repeater_low, repeater_battery])
     assert repeater_low.is_on is True
     assert repeater_battery.native_value == 11
@@ -519,7 +518,7 @@ def test_setup_uses_the_existing_exdev_read(caplog) -> None:
     coordinator.async_add_listener = Mock()
     with patch.object(loaded.binary.dr, "async_get", return_value=registry), caplog.at_level(logging.DEBUG):
         asyncio.run(loaded.binary.async_setup_entry(hass, entry, _add))
-    assert axpro.calls == _FULL_REFRESH
+    assert axpro.calls == _HOST_AC_REFRESH
     assert not any("remote" in call.lower() for call in axpro.calls)
     _assert_no_secrets(caplog.text)
 
@@ -628,7 +627,7 @@ def test_remote_discovered_after_empty_setup_and_malformed_record() -> None:
         asyncio.run(loaded.binary.async_setup_entry(
             hass, entry, lambda items, *_: added.extend(items)
         ))
-        assert axpro.calls == _FULL_REFRESH
+        assert axpro.calls == _HOST_AC_REFRESH
         added.clear()
         coordinator.last_update_success = False
         axpro.exdev = _panel_body([_remote(0, charge="lowPower")])
@@ -645,7 +644,7 @@ def test_remote_discovered_after_empty_setup_and_malformed_record() -> None:
             axpro.calls.clear()
             axpro.exdev = _panel_body(records)
             asyncio.run(refresh())
-            assert axpro.calls == _FULL_REFRESH
+            assert axpro.calls == _HOST_AC_REFRESH
             assert len(added) == count
             if count:
                 assert added[0].unique_id == f"{ENTRY_A}-remote-0-battery-low"

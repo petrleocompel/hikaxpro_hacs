@@ -35,11 +35,13 @@ AC_SOURCE_VALID = "valid"
 AC_SOURCE_MISSING = "missing"
 AC_SOURCE_INVALID = "invalid"
 AC_SOURCE_REQUEST_FAILED = "request_failed"
+AC_SOURCE_SKIPPED = "skipped"
 AC_SOURCE_STATUSES = (
     AC_SOURCE_VALID,
     AC_SOURCE_MISSING,
     AC_SOURCE_INVALID,
     AC_SOURCE_REQUEST_FAILED,
+    AC_SOURCE_SKIPPED,
 )
 
 
@@ -148,8 +150,12 @@ def ac_power_is_on(standalone: Any, host: Any) -> bool | None:
     return None
 
 
-def classify_direct_ac(standalone: Any, *, request_failed: bool = False) -> str:
+def classify_direct_ac(
+    standalone: Any, *, request_failed: bool = False, skipped: bool = False
+) -> str:
     """Classify the direct AC payload with a fixed label and no power state."""
+    if skipped:
+        return AC_SOURCE_SKIPPED
     if request_failed:
         return AC_SOURCE_REQUEST_FAILED
     return _classify_ac_value(_standalone_ac(standalone))
@@ -167,11 +173,14 @@ def classify_ac_sources(
     host: Any,
     *,
     direct_failed: bool = False,
+    direct_skipped: bool = False,
     host_failed: bool = False,
 ) -> dict[str, str]:
-    """Classify both AC sources independently before applying fallback."""
+    """Classify both AC sources independently without leaking power state."""
     return {
-        "direct": classify_direct_ac(standalone, request_failed=direct_failed),
+        "direct": classify_direct_ac(
+            standalone, request_failed=direct_failed, skipped=direct_skipped
+        ),
         "host": classify_host_ac(host, request_failed=host_failed),
     }
 

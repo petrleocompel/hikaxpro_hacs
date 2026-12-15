@@ -637,14 +637,22 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
             host_failed = True
         host, node = store_host_status(payload)
         ac_failed = False
-        try:
-            ac = read.call("ac_power", lambda: self._read_json(
-                "/ISAPI/SecurityCP/status/acPowerStatus", "AC power status"
-            ))
-        except Exception:  # noqa: BLE001 - optional endpoint
-            _LOGGER.debug("AC power status unavailable")
+        ac_skipped = (
+            not host_failed
+            and isinstance(node, dict)
+            and isinstance(node.get("ACConnect"), bool)
+        )
+        if ac_skipped:
             ac = None
-            ac_failed = True
+        else:
+            try:
+                ac = read.call("ac_power", lambda: self._read_json(
+                    "/ISAPI/SecurityCP/status/acPowerStatus", "AC power status"
+                ))
+            except Exception:  # noqa: BLE001 - optional endpoint
+                _LOGGER.debug("AC power status unavailable")
+                ac = None
+                ac_failed = True
         battery_payload = None
         try:
             battery_payload = read.call("hub_batteries", lambda: self._read_json(
@@ -665,9 +673,15 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
             repeaters=repeaters, extensions=extensions, remotes=remotes,
             host_status=host, host_status_node=node, ac_power_status=ac,
             hub_batteries=batteries,
-            poll_comparison=compare_poll_sources(host, peripherals, battery_payload, ac),
+            poll_comparison=compare_poll_sources(
+                host, peripherals, battery_payload, ac, ac_skipped=ac_skipped
+            ),
             ac_sources=classify_ac_sources(
-                ac, payload, direct_failed=ac_failed, host_failed=host_failed
+                ac,
+                payload,
+                direct_failed=ac_failed,
+                direct_skipped=ac_skipped,
+                host_failed=host_failed,
             ),
             read_ms=read.read_ms, duration_ms=(monotonic_ns() - start) // 1_000_000,
         )

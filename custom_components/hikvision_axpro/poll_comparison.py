@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
-from .host_diagnostics import ac_power_is_on
+from .host_diagnostics import ac_power_is_on, extract_host_status
 
 COMPARISON_MATCH = "match"
 COMPARISON_DIFFERENT = "different"
 COMPARISON_BOTH_EMPTY = "both_empty"
 COMPARISON_UNAVAILABLE = "unavailable"
+COMPARISON_SKIPPED = "skipped"
 
 COMPARISON_LABELS: dict[str, tuple[str, ...]] = {
-    "ac_power": (COMPARISON_MATCH, COMPARISON_DIFFERENT, COMPARISON_UNAVAILABLE),
+    "ac_power": (
+        COMPARISON_MATCH,
+        COMPARISON_DIFFERENT,
+        COMPARISON_UNAVAILABLE,
+        COMPARISON_SKIPPED,
+    ),
     "hub_batteries": (
         COMPARISON_MATCH,
         COMPARISON_DIFFERENT,
@@ -75,16 +81,21 @@ def _compare_lists(host, direct, fields: dict[str, str]) -> str:
     return COMPARISON_BOTH_EMPTY if empty else COMPARISON_MATCH
 
 
-def compare_poll_sources(host, peripherals, batteries, ac) -> dict[str, str]:
+def compare_poll_sources(
+    host, peripherals, batteries, ac, *, ac_skipped: bool = False
+) -> dict[str, str]:
     """Return fixed labels only. This is snapshot equality, not a freshness test."""
     nested = host.get("AlarmHostStatus") if isinstance(host, dict) else None
     if not isinstance(nested, dict):
         nested = {}
-    power = ac_power_is_on(ac, None)  # Do not let the usual host fallback compare to itself.
-    host_power = ac_power_is_on(None, nested.get("HostStatus"))
-    ac_result = COMPARISON_UNAVAILABLE
-    if power is not None and host_power is not None:
-        ac_result = COMPARISON_MATCH if power == host_power else COMPARISON_DIFFERENT
+    if ac_skipped:
+        ac_result = COMPARISON_SKIPPED
+    else:
+        power = ac_power_is_on(ac, None)  # Do not let the usual host fallback compare to itself.
+        host_power = ac_power_is_on(None, extract_host_status(host))
+        ac_result = COMPARISON_UNAVAILABLE
+        if power is not None and host_power is not None:
+            ac_result = COMPARISON_MATCH if power == host_power else COMPARISON_DIFFERENT
     return {
         "ac_power": ac_result,
         "hub_batteries": _compare_lists(

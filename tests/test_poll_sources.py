@@ -43,6 +43,13 @@ def test_comparison_has_no_values_and_no_fallback_to_itself():
     assert "private" not in json.dumps(result)
     data["ac"] = {"status": "normal"}
     assert compare_poll_sources(**data)["ac_power"] == "different"
+    assert compare_poll_sources(**data, ac_skipped=True)["ac_power"] == "skipped"
+    assert compare_poll_sources(
+        {"HostStatus": {"ACConnect": True}}, None, None, {"status": "normal"}
+    )["ac_power"] == "match"
+    assert compare_poll_sources(
+        {"ACConnect": False}, None, None, {"status": "normal"}
+    )["ac_power"] == "different"
     data["host"] = {}
     assert set(compare_poll_sources(**data).values()) == {"unavailable"}
 
@@ -65,7 +72,7 @@ def test_bad_lists_are_distinct_from_empty_lists(bad):
     assert compare_poll_sources(**data)["peripherals"] == "unavailable"
 
 
-def test_real_client_reads_six_endpoints_and_keeps_direct_values(tmp_path):
+def test_real_client_reads_five_or_six_endpoints_and_keeps_direct_values(tmp_path):
     asyncio.run(_exercise(tmp_path))
 
 
@@ -89,7 +96,8 @@ async def _exercise(folder):
     data["peripherals"]["ExDevStatus"]["RemoteList"][0]["Remote"]["charge"] = "lowPower"
     data["batteries"]["BatteryList"][0]["Battery"]["percent"] = 42
     prefix = "http://synthetic.invalid/ISAPI/SecurityCP/status/"
-    expected = [f"{prefix}{name}?format=json" for name in endpoints]
+    expected_six = [f"{prefix}{name}?format=json" for name in endpoints]
+    expected_five = [f"{prefix}{name}?format=json" for name in endpoints if name != "acPowerStatus"]
     seen = []
 
     def request(endpoint, method, data=None, is_json=False):
@@ -101,24 +109,45 @@ async def _exercise(folder):
     try:
         with patch.object(client, "make_request", side_effect=request):
             await coordinator.async_refresh()
-            assert seen == expected
+            assert seen == expected_five
             assert coordinator.last_update_success
             assert coordinator.zones[0].armed is None
             assert coordinator.zones[0].temperature is None and coordinator.zones[0].signal == 0
             assert coordinator.remotes[0].charge == "lowPower"
             assert coordinator.hub_batteries[0]["percent"] == 42
-            assert ac_power_is_on(coordinator.ac_power_status, coordinator.host_status_node) is True
+            assert coordinator.ac_power_status is None
+            assert ac_power_is_on(coordinator.ac_power_status, coordinator.host_status_node) is False
             report = await async_get_config_entry_diagnostics(hass, entry)
-            assert seen == expected
+            assert seen == expected_five
             assert "private" not in json.dumps(report)
-            assert report["poll_comparison"] == dict.fromkeys(
-                ["ac_power", "peripherals", "hub_batteries"], "different"
-            )
+            assert report["refresh"]["logical_reads"] == 5
+            assert "ac_power" not in report["refresh"]["read_ms"]
+            assert report["ac_sources"] == {"direct": "skipped", "host": "valid"}
+            assert report["poll_comparison"] == {
+                "ac_power": "skipped", "peripherals": "different", "hub_batteries": "different",
+            }
             endpoints["host"] = {}
+            seen.clear()
+            await coordinator.async_refresh()
+            assert seen == expected_six
+            assert ac_power_is_on(coordinator.ac_power_status, coordinator.host_status_node) is True
+            assert coordinator.ac_sources == {"direct": "valid", "host": "missing"}
+            assert set(coordinator.poll_comparison.values()) == {"unavailable"}
             endpoints["acPowerStatus"] = []
             seen.clear()
             await coordinator.async_refresh()
-            assert seen == expected
+            assert seen == expected_six
+            assert ac_power_is_on(coordinator.ac_power_status, coordinator.host_status_node) is None
+            assert coordinator.ac_sources == {"direct": "invalid", "host": "missing"}
             assert set(coordinator.poll_comparison.values()) == {"unavailable"}
+            endpoints["host"] = deepcopy(data["host"])
+            endpoints["host"]["AlarmHostStatus"]["HostStatus"]["ACConnect"] = True
+            seen.clear()
+            await coordinator.async_refresh()
+            assert seen == expected_five
+            assert coordinator.ac_power_status is None
+            assert ac_power_is_on(coordinator.ac_power_status, coordinator.host_status_node) is True
+            assert coordinator.ac_sources == {"direct": "skipped", "host": "valid"}
+            assert coordinator.poll_comparison["ac_power"] == "skipped"
     finally:
         await hass.async_stop(force=True)
