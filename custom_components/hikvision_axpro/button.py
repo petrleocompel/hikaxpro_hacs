@@ -1,4 +1,4 @@
-"""Button entities for Hikvision AX Pro panel controls."""
+"""Panel control and diagnostic buttons."""
 
 from __future__ import annotations
 
@@ -10,13 +10,14 @@ from homeassistant.components.button import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity import DeviceInfo
+from homeassistant.helpers.entity import DeviceInfo, EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import HikAxProDataUpdateCoordinator
-from .const import DATA_COORDINATOR, DOMAIN
+from .const import DATA_COORDINATOR, DATA_STREAM, DOMAIN
 from .entity_id import build_entity_id
+from .stream_observation import StreamObservation
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -24,7 +25,7 @@ _LOGGER = logging.getLogger(__name__)
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
-    """Set up panel buttons when HostControlCap allows them."""
+    """Gate control buttons on capabilities and add the read-only test separately."""
     coordinator: HikAxProDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id][
         DATA_COORDINATOR
     ]
@@ -32,6 +33,8 @@ async def async_setup_entry(
     if coordinator.one_key_alarm_supported is True:
         entities.append(HikOneKeyAlarmButton(coordinator, entry.entry_id))
         entities.append(HikOneKeyAlarmClearButton(coordinator, entry.entry_id))
+    if observation := hass.data[DOMAIN][entry.entry_id].get(DATA_STREAM):
+        entities.append(HikStreamProbeButton(coordinator, entry.entry_id, observation))
     _LOGGER.debug("Setting up %s buttons", len(entities))
     async_add_entities(entities, False)
 
@@ -102,3 +105,25 @@ class HikOneKeyAlarmClearButton(CoordinatorEntity, ButtonEntity):
         """Silence the one-key alarm."""
         await self.coordinator.one_key_alarm_off()
         await self.coordinator.async_request_refresh()
+
+
+class HikStreamProbeButton(CoordinatorEntity, ButtonEntity):
+    """Start an explicitly requested event sample without a panel command."""
+
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "stream_probe"
+    _attr_icon = "mdi:access-point-network"
+
+    def __init__(
+        self, coordinator: HikAxProDataUpdateCoordinator, entry_id: str,
+        observation: StreamObservation,
+    ) -> None:
+        super().__init__(coordinator)
+        self._observation = observation
+        self._attr_unique_id = f"{entry_id}-stream-probe-start"
+        self.entity_id = build_entity_id(BUTTON_DOMAIN, coordinator.device_name, "stream_probe_start")
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, str(coordinator.mac))})
+
+    async def async_press(self) -> None:
+        self._observation.start()

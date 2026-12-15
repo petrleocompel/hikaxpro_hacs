@@ -59,7 +59,42 @@
             "already_configured": "O dispositivo já está configurado"
         }
     },
+    "entity": {
+        "button": {
+            "stream_probe": {
+                "name": "Iniciar teste de recepção de eventos"
+            }
+        },
+        "sensor": {
+            "stream_probe": {
+                "name": "Teste de recepção de eventos",
+                "state": {
+                    "idle": "Inativo",
+                    "running": "Escutando",
+                    "complete": "Transmissão encerrada",
+                    "time_limit": "Tempo de observação esgotado",
+                    "size_limit": "Limite de dados atingido",
+                    "part_limit": "Limite de mensagens atingido",
+                    "timeout": "Tempo de conexão esgotado",
+                    "auth_required": "Sessão rejeitada",
+                    "http_error": "Erro HTTP",
+                    "unsupported": "Resposta não suportada",
+                    "invalid": "Resposta inválida",
+                    "connection_error": "Erro de conexão"
+                }
+            }
+        }
+    },
     "exceptions": {
+        "stream_unavailable": {
+            "message": "A central está indisponível."
+        },
+        "stream_busy": {
+            "message": "Já há um teste de recepção de eventos em andamento."
+        },
+        "stream_cooldown": {
+            "message": "Aguarde cinco minutos entre os inícios dos testes nesta central."
+        },
         "invalid_code": {
             "message": "O código digitado não é válido"
         },

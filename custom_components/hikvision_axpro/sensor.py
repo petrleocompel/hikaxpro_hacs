@@ -23,18 +23,19 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import HikAxProDataUpdateCoordinator
-from .const import DATA_COORDINATOR, DOMAIN
+from .const import DATA_COORDINATOR, DATA_STREAM, DOMAIN
 from .diagnostic_values import finite_number, nonempty_text, percentage
 from .entity_discovery import track_diagnostics, track_zone_entities
 from .entity_id import build_entity_id
 from .hik_device import HikDevice
 from .model import DetectorType, Status, Zone
-from .host_entities import HikRefreshDuration, HikRefreshFailures, build_host_sensors
+from .host_entities import HikPanelEntity, HikRefreshDuration, HikRefreshFailures, build_host_sensors
 from .peripheral_entities import (
     build_peripheral_sensors,
     register_peripheral_devices,
 )
 from .siren_entities import build_siren_sensors, register_siren_devices
+from .stream_observation import StreamObservation
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -71,6 +72,8 @@ async def async_setup_entry(
         coordinator, entry, async_add_entities,
         build_siren_sensors, build_peripheral_sensors, build_host_sensors,
     )
+    if observation := hass.data[DOMAIN][entry.entry_id].get(DATA_STREAM):
+        devices.append(HikStreamProbeStatus(coordinator, entry.entry_id, observation))
     devices.append(HikRefreshDuration(coordinator, entry.entry_id))
     devices.append(HikRefreshFailures(coordinator, entry.entry_id))
     devices.extend(
@@ -235,3 +238,39 @@ class HikStatusInfo(_HikZoneSensor):
         """Return the icon to use in the frontend, if any."""
         value = self.native_value
         return _STATUS_ICONS.get(value) if isinstance(value, str) else None
+
+
+class HikStreamProbeStatus(HikPanelEntity, SensorEntity):
+    """Latest manual observation, including partial counts on timeout."""
+
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "stream_probe"
+    _attr_icon = "mdi:access-point-network"
+
+    def __init__(
+        self, coordinator: HikAxProDataUpdateCoordinator, entry_id: str,
+        observation: StreamObservation,
+    ) -> None:
+        super().__init__(coordinator, entry_id)
+        self._observation = observation
+        self._attr_device_class = SensorDeviceClass.ENUM
+        self._attr_options = list(observation.statuses)
+        self._attr_unique_id = f"{entry_id}-stream-probe-status"
+        self.entity_id = build_entity_id(SENSOR_DOMAIN, coordinator.device_name, "stream_probe_status")
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self._observation.listen(self.async_write_ha_state))
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def native_value(self) -> str:
+        return self._observation.status
+
+    @property
+    def extra_state_attributes(self) -> dict[str, int]:
+        return self._observation.counts()

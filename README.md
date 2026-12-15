@@ -138,6 +138,14 @@ Alpha 6 skips the standalone AC request when the current host reading is
 valid. See [the v4 guide](docs/V4.md#what-changes-in-400-alpha6) for the
 five- and six-read paths, error categories and matched changes.
 
+### Optional event stream test
+
+On one panel device, press **Start event stream test** under Diagnostics.
+Watch **Event stream test** for up to two minutes, then inspect its attributes
+or download the entry diagnostics. No stream opens on startup. A quiet
+sample cannot establish which events a panel supports. See the [test
+instructions](docs/ALPHA_8.md) for limits and interpretation.
+
 ## FAQ
 
 ### Can I see sensors with this?

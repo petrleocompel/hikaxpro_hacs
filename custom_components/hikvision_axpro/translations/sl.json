@@ -59,7 +59,42 @@
             "already_configured": "Naprava je že konfigurirana"
         }
     },
+    "entity": {
+        "button": {
+            "stream_probe": {
+                "name": "Začni preizkus sprejema dogodkov"
+            }
+        },
+        "sensor": {
+            "stream_probe": {
+                "name": "Preizkus sprejema dogodkov",
+                "state": {
+                    "idle": "Neaktivno",
+                    "running": "Poslušanje",
+                    "complete": "Prenos končan",
+                    "time_limit": "Čas opazovanja je potekel",
+                    "size_limit": "Dosežena omejitev podatkov",
+                    "part_limit": "Dosežena omejitev sporočil",
+                    "timeout": "Čas za povezavo je potekel",
+                    "auth_required": "Seja zavrnjena",
+                    "http_error": "Napaka HTTP",
+                    "unsupported": "Nepodprt odgovor",
+                    "invalid": "Neveljaven odgovor",
+                    "connection_error": "Napaka pri povezavi"
+                }
+            }
+        }
+    },
     "exceptions": {
+        "stream_unavailable": {
+            "message": "Centrala ni dosegljiva."
+        },
+        "stream_busy": {
+            "message": "Preizkus sprejema dogodkov že poteka."
+        },
+        "stream_cooldown": {
+            "message": "Med dvema zagonoma preizkusa na tej centrali počakajte pet minut."
+        },
         "invalid_code": {
             "message": "Vnesena koda ni veljavna"
         },

@@ -1,5 +1,8 @@
 # Changelog
 
+## v4.0.0-alpha.8
+- **feat** — Start a [short HTTP event stream test](docs/ALPHA_8.md) manually from a panel device. Inspect anonymous message counts in HA or download the entry diagnostics. The test stops automatically and leaves the alarm state and polling interval unchanged.
+
 ## v4.0.0-alpha.7
 - **feat** — Show panel network and cloud connectivity, LAN IP conflicts and available signal levels from the existing host response.
 - **feat** — Add a failed refresh counter and an optional refresh duration sensor. Both use local measurements.

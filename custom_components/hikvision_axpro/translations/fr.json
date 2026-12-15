@@ -59,7 +59,42 @@
             "already_configured": "L'appareil est déjà configuré"
         }
     },
+    "entity": {
+        "button": {
+            "stream_probe": {
+                "name": "Tester la réception des événements"
+            }
+        },
+        "sensor": {
+            "stream_probe": {
+                "name": "Test de réception des événements",
+                "state": {
+                    "idle": "Inactif",
+                    "running": "Écoute en cours",
+                    "complete": "Flux terminé",
+                    "time_limit": "Durée d’observation écoulée",
+                    "size_limit": "Limite de données atteinte",
+                    "part_limit": "Limite de messages atteinte",
+                    "timeout": "Délai de connexion dépassé",
+                    "auth_required": "Session refusée",
+                    "http_error": "Erreur HTTP",
+                    "unsupported": "Réponse non prise en charge",
+                    "invalid": "Réponse invalide",
+                    "connection_error": "Erreur de connexion"
+                }
+            }
+        }
+    },
     "exceptions": {
+        "stream_unavailable": {
+            "message": "La centrale est indisponible."
+        },
+        "stream_busy": {
+            "message": "Un test de réception des événements est déjà en cours."
+        },
+        "stream_cooldown": {
+            "message": "Attendez cinq minutes entre deux démarrages de test sur cette centrale."
+        },
         "invalid_code": {
             "message": "Le code saisi n'est pas valide"
         },

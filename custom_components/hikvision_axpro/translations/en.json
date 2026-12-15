@@ -59,7 +59,42 @@
             "already_configured": "Device is already configured"
         }
     },
+    "entity": {
+        "button": {
+            "stream_probe": {
+                "name": "Start event stream test"
+            }
+        },
+        "sensor": {
+            "stream_probe": {
+                "name": "Event stream test",
+                "state": {
+                    "idle": "Idle",
+                    "running": "Listening",
+                    "complete": "Stream ended",
+                    "time_limit": "Observation time reached",
+                    "size_limit": "Byte limit reached",
+                    "part_limit": "Message limit reached",
+                    "timeout": "Connection timed out",
+                    "auth_required": "Session rejected",
+                    "http_error": "HTTP error",
+                    "unsupported": "Unsupported response",
+                    "invalid": "Invalid response",
+                    "connection_error": "Connection error"
+                }
+            }
+        }
+    },
     "exceptions": {
+        "stream_unavailable": {
+            "message": "The panel is unavailable."
+        },
+        "stream_busy": {
+            "message": "An event stream test is already running."
+        },
+        "stream_cooldown": {
+            "message": "Wait five minutes between starts on this panel."
+        },
         "invalid_code": {
             "message": "The entered code is not valid"
         },

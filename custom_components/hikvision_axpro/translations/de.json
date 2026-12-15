@@ -59,7 +59,42 @@
             "already_configured": "Das Gerät ist bereits konfiguriert"
         }
     },
+    "entity": {
+        "button": {
+            "stream_probe": {
+                "name": "Ereignisstream testen"
+            }
+        },
+        "sensor": {
+            "stream_probe": {
+                "name": "Ereignisstream-Test",
+                "state": {
+                    "idle": "Inaktiv",
+                    "running": "Empfang läuft",
+                    "complete": "Stream beendet",
+                    "time_limit": "Beobachtungszeit abgelaufen",
+                    "size_limit": "Datenlimit erreicht",
+                    "part_limit": "Nachrichtenlimit erreicht",
+                    "timeout": "Zeitüberschreitung",
+                    "auth_required": "Sitzung abgelehnt",
+                    "http_error": "HTTP-Fehler",
+                    "unsupported": "Nicht unterstützte Antwort",
+                    "invalid": "Ungültige Antwort",
+                    "connection_error": "Verbindungsfehler"
+                }
+            }
+        }
+    },
     "exceptions": {
+        "stream_unavailable": {
+            "message": "Die Zentrale ist nicht erreichbar."
+        },
+        "stream_busy": {
+            "message": "Ein Ereignisstream-Test läuft bereits."
+        },
+        "stream_cooldown": {
+            "message": "Warten Sie zwischen zwei Teststarts an dieser Zentrale fünf Minuten."
+        },
         "invalid_code": {
             "message": "Der eingegebene Code ist ungültig"
         },

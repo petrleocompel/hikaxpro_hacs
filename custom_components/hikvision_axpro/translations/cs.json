@@ -59,7 +59,42 @@
             "already_configured": "Zařízení je již nastaveno"
         }
     },
+    "entity": {
+        "button": {
+            "stream_probe": {
+                "name": "Spustit test příjmu událostí"
+            }
+        },
+        "sensor": {
+            "stream_probe": {
+                "name": "Test příjmu událostí",
+                "state": {
+                    "idle": "Neaktivní",
+                    "running": "Probíhá poslech",
+                    "complete": "Přenos ukončen",
+                    "time_limit": "Doba poslechu uplynula",
+                    "size_limit": "Dosažen limit dat",
+                    "part_limit": "Dosažen limit zpráv",
+                    "timeout": "Časový limit spojení vypršel",
+                    "auth_required": "Relace odmítnuta",
+                    "http_error": "Chyba HTTP",
+                    "unsupported": "Nepodporovaná odpověď",
+                    "invalid": "Neplatná odpověď",
+                    "connection_error": "Chyba spojení"
+                }
+            }
+        }
+    },
     "exceptions": {
+        "stream_unavailable": {
+            "message": "Ústředna není dostupná."
+        },
+        "stream_busy": {
+            "message": "Test příjmu událostí již běží."
+        },
+        "stream_cooldown": {
+            "message": "Mezi spuštěními testu na této ústředně počkejte pět minut."
+        },
         "invalid_code": {
             "message": "Zadaný kód není platný"
         },

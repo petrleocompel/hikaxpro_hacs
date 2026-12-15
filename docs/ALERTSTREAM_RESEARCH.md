@@ -1,6 +1,6 @@
 # AlertStream research spike (#143 / #2)
 
-Status: **research only** — not productized. Local polling remains the supported path.
+Alpha 8 includes a [manual diagnostic observation](ALPHA_8.md). Local polling remains the source of entity states.
 
 ## Documented endpoints
 
@@ -14,7 +14,7 @@ From Hikvision ISAPI (general) `isapi.pdf` §15.3:
 
 The Security Control SDK HTML guide (V6.1.5.X) focuses on `SecurityCP` status/control APIs and does **not** usefully document AX Pro zone-motion event taxonomy for `alertStream`.
 
-`hikaxpro` already defines `Endpoints.AlertStream` but this integration does not open the stream.
+`hikaxpro` already defines `Endpoints.AlertStream` and the integration opens the stream only for a manual test.
 
 ## What we already observed on AX Pro
 
@@ -107,4 +107,4 @@ Prioritize verification of discrete alarm notifications. The
 offline probe in the companion library checkout recognizes
 `zoneAlarmTamper` and withholds raw values. See the [staged listener
 plan](ALPHA_7.md#live-alarm-plan). Keep normal polling active
-and leave the listener off until the evidence and load checks pass.
+and defer continuous listening until the evidence and load checks pass.

@@ -7,20 +7,26 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .const import DATA_COORDINATOR, DOMAIN
+from .const import DATA_COORDINATOR, DATA_STREAM, DOMAIN
 
 
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: ConfigEntry
 ) -> dict[str, Any]:
     """Report only the current entry's refresh health and inventory counts."""
-    coordinator = hass.data.get(DOMAIN, {}).get(entry.entry_id, {}).get(DATA_COORDINATOR)
+    data = hass.data.get(DOMAIN, {}).get(entry.entry_id, {})
+    coordinator = data.get(DATA_COORDINATOR)
     report: dict[str, Any] = {
         "schema_version": entry.version,
         "coordinator_present": coordinator is not None,
     }
     if coordinator is None:
         return report
+    observation = data.get(DATA_STREAM)
+    if observation is not None and observation.status != "idle":
+        report["event_stream"] = {
+            "status": observation.status, "counts": observation.counts(),
+        }
     report["last_update_success"] = coordinator.last_update_success
     report["poll_statistics"] = coordinator.poll_statistics.snapshot()
     if not coordinator.last_update_success:

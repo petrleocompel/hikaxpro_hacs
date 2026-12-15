@@ -41,6 +41,7 @@ from .const import (
     AUTO_BYPASS_ON_ARM,
     CONFIG_ENTRY_VERSION,
     DATA_COORDINATOR,
+    DATA_STREAM,
     DOMAIN,
     ENABLE_DEBUG_OUTPUT,
     USE_CODE_ARMING,
@@ -73,6 +74,7 @@ from .poll_comparison import COMPARISON_DIFFERENT, battery_differences, compare_
 from .poll_errors import classify_error
 from .poll_statistics import PollStatistics
 from .refresh import StatusRead, StatusSnapshot
+from .stream_observation import StreamObservation
 from .registry_migration import is_obsolete_zone_sensor, migrate_unique_ids
 
 
@@ -350,11 +352,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     migrate_invalid_entity_ids(hass, entry)
 
     hass.data.setdefault(DOMAIN, {})
-    hass.data[DOMAIN][entry.entry_id] = {DATA_COORDINATOR: coordinator}
+    observation = StreamObservation(hass, entry, coordinator)
+    hass.data[DOMAIN][entry.entry_id] = {
+        DATA_COORDINATOR: coordinator, DATA_STREAM: observation,
+    }
     try:
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     except (Exception, asyncio.CancelledError):
         hass.data[DOMAIN].pop(entry.entry_id, None)
+        await observation.close()
         raise
 
     return True
@@ -363,7 +369,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
     if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
-        hass.data[DOMAIN].pop(entry.entry_id)
+        data = hass.data[DOMAIN].pop(entry.entry_id)
+        if observation := data.get(DATA_STREAM):
+            await observation.close()
 
     return unload_ok
 
