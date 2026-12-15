@@ -22,6 +22,7 @@ from homeassistant.const import (
 )
 from homeassistant.components.alarm_control_panel import SCAN_INTERVAL
 
+from . import CONNECTION_ERRORS
 from .const import (
     ALLOW_SUBSYSTEMS,
     AUTO_BYPASS_ON_ARM,
@@ -105,11 +106,17 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
             raise InvalidCode
 
     hub = AxProHub(data[CONF_HOST], data[CONF_USERNAME], data[CONF_PASSWORD], hass)
-
-    if not await hub.authenticate():
-        raise InvalidAuth
-
-    return {"title": f"Hikvision_axpro_{data['host']}"}
+    try:
+        authenticated = await hub.authenticate()
+    except CONNECTION_ERRORS:
+        # Raise outside the handler so the capabilities URL and username
+        # are not attached to the form error through its exception context.
+        pass
+    else:
+        if not authenticated:
+            raise InvalidAuth
+        return {"title": f"Hikvision_axpro_{data['host']}"}
+    raise CannotConnect
 
 
 class AxProConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
