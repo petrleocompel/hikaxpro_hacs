@@ -1,6 +1,7 @@
 """Setup error handling with the real HA exception classes and no I/O."""
 
 import asyncio
+import traceback
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from xml.parsers.expat import ExpatError
@@ -38,13 +39,14 @@ def setup_env():
 @pytest.mark.parametrize("error_type", [RequestsConnectionError, ReadTimeout, TimeoutError])
 def test_requests_connection_error_causes_setup_retry(setup_env, failure_step, error_type):
     hass, entry, _ = setup_env
-    failure = error_type("network unreachable")
+    failure = error_type("network unreachable at private-host?username=private-user")
     results = ["mac", "initialized"]
     results[failure_step] = failure
     hass.async_add_executor_job.side_effect = results
     with pytest.raises(component.ConfigEntryNotReady) as caught:
         asyncio.run(component.async_setup_entry(hass, entry))
-    assert caught.value.__cause__ is failure
+    assert caught.value.__cause__ is None and caught.value.__suppress_context__
+    assert "private-" not in "".join(traceback.format_exception(caught.value))
     hass.config_entries.async_forward_entry_setups.assert_not_awaited()
 
 

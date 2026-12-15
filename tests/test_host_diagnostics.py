@@ -715,7 +715,7 @@ def test_optional_sections_can_disappear_during_refresh() -> None:
     axpro.ac_status = 200
     axpro.ac_payload = {"ACPowerStatus": {"connect": "later"}}
     axpro.battery_payload = []
-    coordinator._update_host_diagnostics()
+    coordinator._update_data()
     fault._handle_coordinator_update()
     tamper._handle_coordinator_update()
     assert fault.available is False
@@ -726,7 +726,7 @@ def test_optional_sections_can_disappear_during_refresh() -> None:
     axpro.host_error = TimeoutError("panel gone")
     axpro.battery_error = ConnectionError("panel gone")
     axpro.ac_status = 500
-    coordinator._update_host_diagnostics()
+    coordinator._update_data()
     assert coordinator.host_status is None
     assert coordinator.host_status_node is None
     assert coordinator.ac_power_status is None
@@ -740,7 +740,7 @@ def test_optional_sections_can_disappear_during_refresh() -> None:
 def test_reading_diagnostics_does_not_request_the_panel() -> None:
     axpro = _AxPro()
     coordinator = _coordinator(axpro)
-    coordinator._update_host_diagnostics()
+    coordinator._update_data()
     calls_after_refresh = list(axpro.calls)
     host = entities.HikHostStatusSensor(coordinator, ENTRY_ID)
     ac = entities.HikAcPowerBinary(coordinator, ENTRY_ID)

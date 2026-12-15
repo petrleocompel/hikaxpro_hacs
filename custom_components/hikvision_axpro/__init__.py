@@ -5,6 +5,8 @@ from asyncio import timeout
 from collections.abc import Mapping
 from datetime import timedelta
 import logging
+from threading import Lock
+from time import monotonic_ns
 from xml.parsers.expat import ExpatError
 
 import hikaxpro
@@ -68,6 +70,7 @@ from .model import (
     combined_alarm_state,
 )
 from .poll_comparison import compare_poll_sources
+from .refresh import StatusRead, StatusSnapshot
 from .registry_migration import is_obsolete_zone_sensor, migrate_unique_ids
 
 
@@ -93,7 +96,7 @@ PLATFORMS: list[Platform] = [
 ]
 _LOGGER = logging.getLogger(__name__)
 
-_CONNECTION_ERRORS = (TimeoutError, ConnectionError, RequestsConnectionError, RequestsTimeout)
+CONNECTION_ERRORS = (TimeoutError, ConnectionError, RequestsConnectionError, RequestsTimeout)
 # The wire models use assertions for type checks. Client exceptions may
 # include a full response, so never expose them as HA error messages.
 _RESPONSE_ERRORS = (
@@ -310,8 +313,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     try:
         async with timeout(10):
             mac = await hass.async_add_executor_job(axpro.get_interface_mac_address, 1)
-    except _CONNECTION_ERRORS as ex:
-        raise ConfigEntryNotReady("AX Pro connection failed") from ex
+    except CONNECTION_ERRORS:
+        raise ConfigEntryNotReady("AX Pro connection failed") from None
     except _RESPONSE_ERRORS:
         raise ConfigEntryNotReady("Invalid AX Pro setup response") from None
 
@@ -332,13 +335,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         config_entry=entry,
         debug_summary=entry.data.get(ENABLE_DEBUG_OUTPUT, False),
     )
+    initial_read = StatusRead()
     try:
         async with timeout(10):
-            await hass.async_add_executor_job(coordinator.init_device)
-    except _CONNECTION_ERRORS as ex:
-        raise ConfigEntryNotReady("AX Pro connection failed") from ex
+            await hass.async_add_executor_job(coordinator.init_device, initial_read)
+    except CONNECTION_ERRORS:
+        raise ConfigEntryNotReady("AX Pro connection failed") from None
     except _RESPONSE_ERRORS:
         raise ConfigEntryNotReady("Invalid AX Pro setup response") from None
+    finally:
+        initial_read.stopped.set()
     migrate_invalid_entity_ids(hass, entry)
 
     hass.data.setdefault(DOMAIN, {})
@@ -421,6 +427,10 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         # The client logger is shared across entries and can emit raw sessions.
         self.debug_summary = debug_summary
         self.poll_comparison: dict[str, str] = {}
+        self.read_ms: dict[str, int] = {}
+        self.duration_ms: int | None = None
+        self._refresh_lock = asyncio.Lock()
+        self._worker_lock = Lock()
         self.sub_systems = {}
         self.devices = {}
         self.relays = {}
@@ -458,15 +468,19 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
             )
         return xmltodict.parse(response.text)
 
-    def init_device(self):
-        """Init device information."""
+    def init_device(self, read: StatusRead) -> None:
+        """Load metadata, stopping between requests if HA abandons setup."""
+        read.checkpoint()
         self.device_info = self._get_device_info()
         self.device_name = self.device_info["DeviceInfo"]["deviceName"]
         self.device_model = self.device_info["DeviceInfo"]["model"]
+        read.checkpoint()
         self.load_devices()
+        read.checkpoint()
         self.load_relays()
+        read.checkpoint()
         self.load_host_control_capabilities()
-        self._update_data()
+        self._update_data(read)
 
     def _read_json(self, path: str, description: str):
         """Read a JSON endpoint without a dedicated method in hikaxpro 2.3.1."""
@@ -555,16 +569,27 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
             )
         return RelayStatusSearchResponse.from_dict(response.json())
 
-    def _update_data(self) -> None:
-        """Fetch data from axpro via sync functions."""
-        areas, state = _area_snapshot(self.axpro.subsystem_status(), self.use_sub_systems)
-        zone_response = self.axpro.zone_status()
-        zone_status = ZonesResponse.from_dict(zone_response)
-        zones = {}
-        for zone in zone_status.zone_list:
-            zones[zone.zone.id] = zone.zone
-        # peripherals from exDevStatus
-        peripherals = self._read_peripherals()
+    def _update_data(self, read: StatusRead | None = None) -> None:
+        """Initial synchronous load before HA exposes the coordinator."""
+        self._publish_status(self._read_status(read or StatusRead()))
+
+    def _read_status(self, read: StatusRead) -> StatusSnapshot:
+        # A timed out executor job can still own the HTTP session. Never overlap it.
+        if not self._worker_lock.acquire(blocking=False):
+            raise TimeoutError
+        try:
+            return self._collect_status(read)
+        finally:
+            self._worker_lock.release()
+
+    def _collect_status(self, read: StatusRead) -> StatusSnapshot:
+        start = monotonic_ns()
+        areas, state = _area_snapshot(
+            read.call("areas", self.axpro.subsystem_status), self.use_sub_systems
+        )
+        zone_status = ZonesResponse.from_dict(read.call("zones", self.axpro.zone_status))
+        zones = {item.zone.id: item.zone for item in zone_status.zone_list}
+        peripherals = read.call("peripherals", self._read_peripherals)
         devices_status = ExDevStatusResponse.from_dict(peripherals)
         relays_status: dict[int, OutputStatusFull] = {}
         sirens: dict[int, Siren] = {}
@@ -597,73 +622,84 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
                         and item.extension_module.id is not None
                     ):
                         extensions[item.extension_module.id] = item.extension_module
-        # Publish mandatory sections together after all three reads succeed.
-        self.sub_systems = areas
-        self.state = state
-        self.zone_status = zone_status
-        self.zones = zones
-        self.relays_status = relays_status
-        self.sirens = sirens
-        self.keypads = keypads
-        self.repeaters = repeaters
-        self.extensions = extensions
-        self.remotes = remotes
-        _LOGGER.log(
-            logging.INFO if self.debug_summary else logging.DEBUG,
-            "AX Pro refresh counts areas=%d zones=%d relays=%d sirens=%d "
-            "keypads=%d repeaters=%d extensions=%d remotes=%d",
-            len(self.sub_systems),
-            len(zones),
-            len(relays_status),
-            len(sirens),
-            len(keypads),
-            len(repeaters),
-            len(extensions),
-            len(remotes),
-        )
-        self._update_host_diagnostics(peripherals)
-
-    def _update_host_diagnostics(self, peripherals: dict | None = None) -> None:
-        """Best-effort poll of host / AC / hub battery status APIs."""
         try:
-            payload = self.axpro.host_status()
-        except Exception:  # noqa: BLE001 - panel firmware varies
+            payload = read.call("host", self.axpro.host_status)
+        except Exception:  # noqa: BLE001 - optional endpoint
             _LOGGER.debug("host status unavailable")
             payload = None
-        self.host_status, self.host_status_node = store_host_status(payload)
-
+        host, node = store_host_status(payload)
         try:
-            self.ac_power_status = self._read_json(
+            ac = read.call("ac_power", lambda: self._read_json(
                 "/ISAPI/SecurityCP/status/acPowerStatus", "AC power status"
-            )
+            ))
         except Exception:  # noqa: BLE001 - optional endpoint
             _LOGGER.debug("AC power status unavailable")
-            self.ac_power_status = None
-
+            ac = None
         battery_payload = None
         try:
-            battery_payload = self._read_json(hikaxpro.consts.Endpoints.BatteriesStatus, "hub batteries")
-            self.hub_batteries = [
+            battery_payload = read.call("hub_batteries", lambda: self._read_json(
+                hikaxpro.consts.Endpoints.BatteriesStatus, "hub batteries"
+            ))
+            batteries = [
                 item["Battery"] for item in battery_payload.get("BatteryList") or []
                 if isinstance(item, dict) and isinstance(item.get("Battery"), dict)
             ]
         except Exception:  # noqa: BLE001 - optional endpoint
             _LOGGER.debug("hub batteries unavailable")
-            self.hub_batteries = []
+            batteries = []
 
-        self.poll_comparison = compare_poll_sources(
-            self.host_status, peripherals, battery_payload, self.ac_power_status
+        read.checkpoint()
+        return StatusSnapshot(
+            sub_systems=areas, state=state, zone_status=zone_status, zones=zones,
+            relays_status=relays_status, sirens=sirens, keypads=keypads,
+            repeaters=repeaters, extensions=extensions, remotes=remotes,
+            host_status=host, host_status_node=node, ac_power_status=ac,
+            hub_batteries=batteries,
+            poll_comparison=compare_poll_sources(host, peripherals, battery_payload, ac),
+            read_ms=read.read_ms, duration_ms=(monotonic_ns() - start) // 1_000_000,
+        )
+
+    def _publish_status(self, result: StatusSnapshot) -> None:
+        """Publish synchronously, with no partial state while waiting for I/O."""
+        self.sub_systems = result.sub_systems
+        self.state = result.state
+        self.zone_status = result.zone_status
+        self.zones = result.zones
+        self.relays_status = result.relays_status
+        self.sirens = result.sirens
+        self.keypads = result.keypads
+        self.repeaters = result.repeaters
+        self.extensions = result.extensions
+        self.remotes = result.remotes
+        self.host_status = result.host_status
+        self.host_status_node = result.host_status_node
+        self.ac_power_status = result.ac_power_status
+        self.hub_batteries = result.hub_batteries
+        self.poll_comparison = result.poll_comparison
+        self.read_ms = result.read_ms
+        self.duration_ms = result.duration_ms
+        _LOGGER.log(
+            logging.INFO if self.debug_summary else logging.DEBUG,
+            "AX Pro refresh counts areas=%d zones=%d relays=%d sirens=%d "
+            "keypads=%d repeaters=%d extensions=%d remotes=%d",
+            len(self.sub_systems), len(self.zones), len(self.relays_status),
+            len(self.sirens), len(self.keypads), len(self.repeaters),
+            len(self.extensions), len(self.remotes),
         )
 
     async def _async_update_data(self) -> None:
-        """Fetch data from Axpro."""
+        """Publish a complete refresh only while its caller is still waiting."""
+        read = StatusRead()
         try:
-            async with timeout(10):
-                await self.hass.async_add_executor_job(self._update_data)
-        except _CONNECTION_ERRORS:
+            async with timeout(10), self._refresh_lock:
+                result = await self.hass.async_add_executor_job(self._read_status, read)
+                self._publish_status(result)
+        except CONNECTION_ERRORS:
             raise UpdateFailed("AX Pro status request failed") from None
         except _RESPONSE_ERRORS:
             raise UpdateFailed("Invalid AX Pro status response") from None
+        finally:
+            read.stopped.set()
 
     async def async_arm_home(self, sub_id: int | None = None, with_bypass: bool = False):
         """Arm alarm panel in home state."""
