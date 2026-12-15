@@ -23,3 +23,23 @@ jobs:
         with:
           category: integration
           ignore: hacs
+
+  offline-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ha: ["2025.12.5", "2026.2.3"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: test_requirements.txt
+      - name: Install test dependencies
+        run: python -m pip install -r test_requirements.txt "homeassistant==${{ matrix.ha }}"
+      - name: Test with network access blocked
+        run: python -B -m tools.check_offline
+      - name: Rehearse registry migration, restart and restore
+        run: python -B -m tools.check_v4_registry

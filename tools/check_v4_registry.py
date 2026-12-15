@@ -7,16 +7,12 @@ registries without loading the integration's network setup or HA services.
 import asyncio
 from pathlib import Path
 import shutil
-import sys
 import tempfile
 from importlib.metadata import version
 from types import SimpleNamespace
 from unittest.mock import patch
 
-
-def _offline(event, _args):
-    if event in {"socket.connect", "socket.sendto", "socket.getaddrinfo"}:
-        raise AssertionError("This registry check is offline")
+from tools.check_offline import block_network
 
 
 async def _load(folder: Path):
@@ -195,11 +191,12 @@ async def verify_saved(folder: Path, old, entry_id: str, examples, *, upgraded: 
 if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Run this check with assertions enabled")
-    sys.addaudithook(_offline)
+    blocked = block_network()
     with tempfile.TemporaryDirectory() as root:
         folder, backup = Path(root) / "preview", Path(root) / "original"
         folder.mkdir()
         saved = asyncio.run(check(folder, backup))
         asyncio.run(verify_saved(folder, *saved, upgraded=True))
         asyncio.run(verify_saved(backup, *saved, upgraded=False))
+    assert not blocked, "Unexpected network attempt"
     print("Registry migration, restart and backup checks passed on HA", version("homeassistant"))
