@@ -102,6 +102,14 @@ async def _abandon(folder, section, cancel):
         assert panel.calls == expected[:expected.index(section) + 1]
         assert first.zones is previous[0] and first.host_status is previous[1]
         assert first.read_ms is previous[2]
+        stats = first.poll_statistics.snapshot()
+        expected_failures = {"refresh": {"timeout": 1}}  # overlapping worker
+        if not cancel:
+            key = {"zone_status": "zones", "host": "host", "batteries": "hub_batteries"}[section]
+            expected_failures[key] = {"timeout": 1}
+        assert stats["failed_reads"] == expected_failures
+        assert stats["optional_errors"] == {}
+        assert other.poll_statistics.snapshot()["failed_reads"] == {}
         panel.calls.clear()
         await first._async_update_data()
         assert first.zones[0].temperature == 33 and panel.calls == expected

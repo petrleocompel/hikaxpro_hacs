@@ -7,6 +7,8 @@ from typing import Any
 
 from .host_diagnostics import AC_SOURCE_STATUSES
 from .poll_comparison import COMPARISON_LABELS
+from .poll_errors import ERROR_KINDS
+from .poll_evidence import EVIDENCE_SECTIONS, matched_changes
 from .refresh import READ_SECTIONS, StatusSnapshot
 
 AC_SOURCES: tuple[str, ...] = ("direct", "host")
@@ -28,11 +30,19 @@ class PollStatistics:
         "_read_ms_counts",
         "_comparison_counts",
         "_ac_source_counts",
+        "_failed_reads",
+        "_optional_errors",
+        "_matched_changes",
+        "_has_previous",
     )
 
     def __init__(self) -> None:
         self._successes: int = 0
         self._failures: int = 0
+        self._failed_reads: dict[str, dict[str, int]] = {}
+        self._optional_errors: dict[str, dict[str, int]] = {}
+        self._matched_changes = dict.fromkeys(EVIDENCE_SECTIONS, 0)
+        self._has_previous = False
         self._duration_ms_total: int = 0
         self._duration_samples: int = 0
         self._read_ms_totals: dict[str, int] = dict.fromkeys(READ_SECTIONS, 0)
@@ -54,8 +64,20 @@ class PollStatistics:
     def failures(self) -> int:
         return self._failures
 
-    def record_success(self, result: StatusSnapshot) -> None:
+    def record_success(
+        self, result: StatusSnapshot, previous_host: dict | None = None,
+        previous_comparison: dict[str, str] | None = None,
+    ) -> None:
         """Record one accepted status snapshot."""
+        if self._has_previous:
+            for section in matched_changes(
+                previous_host, previous_comparison, result.host_status, result.poll_comparison
+            ):
+                self._matched_changes[section] += 1
+        self._has_previous = True
+        for section, kind in result.optional_errors.items():
+            if section in ("host", "ac_power", "hub_batteries"):
+                _count_error(self._optional_errors, section, kind)
         self._successes += 1
         if type(result.duration_ms) is int and result.duration_ms >= 0:
             self._duration_ms_total += result.duration_ms
@@ -77,8 +99,10 @@ class PollStatistics:
                 if isinstance(label, str) and label in counts:
                     counts[label] += 1
 
-    def record_failure(self) -> None:
+    def record_failure(self, section: str = "refresh", kind: str = "other") -> None:
         """Record one failed status refresh without altering success aggregates."""
+        self._has_previous = False
+        _count_error(self._failed_reads, section, kind)
         self._failures += 1
 
     def snapshot(self) -> dict[str, Any]:
@@ -96,6 +120,9 @@ class PollStatistics:
         return {
             "successes": self._successes,
             "failures": self._failures,
+            "failed_reads": {key: dict(counts) for key, counts in self._failed_reads.items()},
+            "optional_errors": {key: dict(counts) for key, counts in self._optional_errors.items()},
+            "matched_changes": dict(self._matched_changes),
             "avg_duration_ms": avg_duration_ms,
             "avg_read_ms": avg_read_ms,
             "poll_comparison": {
@@ -107,3 +134,10 @@ class PollStatistics:
                 for source, counts in self._ac_source_counts.items()
             },
         }
+
+
+def _count_error(totals: dict[str, dict[str, int]], section: str, kind: str) -> None:
+    """Only protocol labels can become diagnostic keys."""
+    counts = totals.setdefault(section if section in READ_SECTIONS else "refresh", {})
+    label = kind if kind in ERROR_KINDS else "other"
+    counts[label] = counts.get(label, 0) + 1

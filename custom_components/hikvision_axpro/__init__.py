@@ -70,6 +70,7 @@ from .model import (
     combined_alarm_state,
 )
 from .poll_comparison import compare_poll_sources
+from .poll_errors import classify_error
 from .poll_statistics import PollStatistics
 from .refresh import StatusRead, StatusSnapshot
 from .registry_migration import is_obsolete_zone_sensor, migrate_unique_ids
@@ -527,10 +528,10 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         payload = self._read_json(hikaxpro.consts.Endpoints.OutputConfig, "output configuration")
         return OutputConfList.from_dict(payload)
 
-    def _read_peripherals(self) -> dict:
+    def _read_peripherals(self, read: StatusRead) -> dict:
         """Use the client's exDevStatus read and suppress any raw error body."""
         try:
-            return self.axpro.peripherals_status()
+            return read.call("peripherals", self.axpro.peripherals_status)
         except hikaxpro.errors.UnexpectedResponseCodeError:
             raise ValueError("exDevStatus request failed") from None
         except ValueError:
@@ -595,7 +596,7 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         )
         zone_status = ZonesResponse.from_dict(read.call("zones", self.axpro.zone_status))
         zones = {item.zone.id: item.zone for item in zone_status.zone_list}
-        peripherals = read.call("peripherals", self._read_peripherals)
+        peripherals = self._read_peripherals(read)
         devices_status = ExDevStatusResponse.from_dict(peripherals)
         relays_status: dict[int, OutputStatusFull] = {}
         sirens: dict[int, Siren] = {}
@@ -603,8 +604,14 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         repeaters: dict[int, Repeater] = {}
         extensions: dict[int, ExtensionModule] = {}
         remotes = _collect_remotes(devices_status.ex_dev_status)
+        # Matching raw payloads provide no usable evidence when the wire
+        # parser dropped a section or skipped any of its remote records.
+        comparable_peripherals = None
         if devices_status.ex_dev_status is not None:
             ex = devices_status.ex_dev_status
+            remote_rows = peripherals["ExDevStatus"].get("RemoteList", [])
+            if isinstance(remote_rows, list) and len(remote_rows) == len(remotes):
+                comparable_peripherals = peripherals
             if ex.output_list is not None:
                 for item in ex.output_list:
                     if item.output is not None and item.output.id is not None:
@@ -658,15 +665,21 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
             battery_payload = read.call("hub_batteries", lambda: self._read_json(
                 hikaxpro.consts.Endpoints.BatteriesStatus, "hub batteries"
             ))
+            if not isinstance(battery_payload, dict) or not isinstance(
+                battery_payload.get("BatteryList"), list
+            ):
+                raise ValueError("Invalid battery list")
             batteries = [
-                item["Battery"] for item in battery_payload.get("BatteryList") or []
+                item["Battery"] for item in battery_payload["BatteryList"]
                 if isinstance(item, dict) and isinstance(item.get("Battery"), dict)
             ]
-        except Exception:  # noqa: BLE001 - optional endpoint
+        except Exception as exc:  # noqa: BLE001 - optional endpoint
+            read.errors["hub_batteries"] = classify_error(exc)
             _LOGGER.debug("hub batteries unavailable")
             batteries = []
 
         read.checkpoint()
+        read.section = "refresh"
         return StatusSnapshot(
             sub_systems=areas, state=state, zone_status=zone_status, zones=zones,
             relays_status=relays_status, sirens=sirens, keypads=keypads,
@@ -674,7 +687,7 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
             host_status=host, host_status_node=node, ac_power_status=ac,
             hub_batteries=batteries,
             poll_comparison=compare_poll_sources(
-                host, peripherals, battery_payload, ac, ac_skipped=ac_skipped
+                host, comparable_peripherals, battery_payload, ac, ac_skipped=ac_skipped
             ),
             ac_sources=classify_ac_sources(
                 ac,
@@ -684,10 +697,12 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
                 host_failed=host_failed,
             ),
             read_ms=read.read_ms, duration_ms=(monotonic_ns() - start) // 1_000_000,
+            optional_errors=read.errors,
         )
 
     def _publish_status(self, result: StatusSnapshot) -> None:
         """Publish synchronously, with no partial state while waiting for I/O."""
+        self.poll_statistics.record_success(result, self.host_status, self.poll_comparison)
         self.sub_systems = result.sub_systems
         self.state = result.state
         self.zone_status = result.zone_status
@@ -706,7 +721,6 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         self.ac_sources = result.ac_sources
         self.read_ms = result.read_ms
         self.duration_ms = result.duration_ms
-        self.poll_statistics.record_success(result)
         _LOGGER.log(
             logging.INFO if self.debug_summary else logging.DEBUG,
             "AX Pro refresh counts areas=%d zones=%d relays=%d sirens=%d "
@@ -723,15 +737,17 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
             async with timeout(10), self._refresh_lock:
                 result = await self.hass.async_add_executor_job(self._read_status, read)
                 self._publish_status(result)
-        except CONNECTION_ERRORS:
-            self.poll_statistics.record_failure()
+        except Exception as exc:
+            section = read.section
+            # A deadline can expire while an optional read is still running.
+            # Count only the timeout, never a later result from that worker.
+            kind = classify_error(exc)
+            if kind != "timeout":
+                kind = read.errors.get(section, kind)
+            self.poll_statistics.record_failure(section, kind)
+            if isinstance(exc, _RESPONSE_ERRORS):
+                raise UpdateFailed("Invalid AX Pro status response") from None
             raise UpdateFailed("AX Pro status request failed") from None
-        except _RESPONSE_ERRORS:
-            self.poll_statistics.record_failure()
-            raise UpdateFailed("Invalid AX Pro status response") from None
-        except Exception:
-            self.poll_statistics.record_failure()
-            raise
         finally:
             read.stopped.set()
 

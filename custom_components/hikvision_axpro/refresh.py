@@ -14,6 +14,7 @@ from .model import (
     ExtensionModule, Keypad, OutputStatusFull, Remote, Repeater, Siren, SubSys,
     Zone, ZonesResponse,
 )
+from .poll_errors import classify_error
 
 _T = TypeVar("_T")
 
@@ -49,6 +50,7 @@ class StatusSnapshot:
     ac_sources: dict[str, str]
     read_ms: dict[str, int]
     duration_ms: int
+    optional_errors: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -57,6 +59,8 @@ class StatusRead:
 
     stopped: Event = field(default_factory=Event)
     read_ms: dict[str, int] = field(default_factory=dict)
+    section: str = "refresh"
+    errors: dict[str, str] = field(default_factory=dict)
 
     def checkpoint(self) -> None:
         if self.stopped.is_set():
@@ -64,8 +68,13 @@ class StatusRead:
 
     def call(self, section: str, read: Callable[[], _T]) -> _T:
         self.checkpoint()
+        self.section = section
         start = monotonic_ns()
         try:
             return read()
+        except Exception as exc:
+            # Classify before the caller sanitizes the client exception.
+            self.errors[section] = classify_error(exc)
+            raise
         finally:
             self.read_ms[section] = (monotonic_ns() - start) // 1_000_000
