@@ -748,3 +748,22 @@ def test_reading_diagnostics_does_not_request_the_panel() -> None:
     host._handle_coordinator_update()
     ac._handle_coordinator_update()
     assert axpro.calls == calls_after_refresh
+
+
+@pytest.mark.parametrize("invalid", [None, "normal", 1, [], {"CommuniStatus": []}])
+def test_communication_status_rejects_bad_sections(invalid):
+    assert diagnostics.communication_values(invalid) == {}
+    assert diagnostics.communication_values({
+        "AlarmHostStatus": invalid, "CommuniStatus": {"wired": "normal"},
+    }) == {}
+
+
+@pytest.mark.parametrize("invalid", [False, 1.0, -1, 5, " 3", "03", "٣", {}, []])
+def test_communication_only_exports_known_values(invalid):
+    node = {
+        "wifiSignal": invalid, "mobileSignal": invalid, "cloud": "normal",
+        "wired": "up", "mobile": True, "wifi": "break", "SIMNum": "private",
+    }
+    assert diagnostics.communication_values({"CommuniStatus": node}) == {
+        "cloud": True, "wifi": False,
+    }

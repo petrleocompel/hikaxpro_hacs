@@ -218,20 +218,21 @@ def _peripheral_readings(
     return readings if has_any else None
 
 
-def _section_has_change(
+def _changed_fields(
     previous: Mapping[Any, Mapping[str, object]] | None,
     current: Mapping[Any, Mapping[str, object]] | None,
-) -> bool:
-    """True when at least one device present in both polls changed a valid reading."""
+) -> set[str]:
+    """Collect fixed field names once per family, without IDs or readings."""
+    changed = set()
     if not previous or not current:
-        return False
+        return changed
     for key in previous.keys() & current.keys():
         prev_fields = previous[key]
         curr_fields = current[key]
         for field in prev_fields.keys() & curr_fields.keys():
             if _value_changed(prev_fields[field], curr_fields[field]):
-                return True
-    return False
+                changed.add(f"{key[0]}.{field}" if isinstance(key, tuple) else field)
+    return changed
 
 
 def _both_matched(
@@ -256,6 +257,18 @@ def matched_changes(
     current_host: Any,
     current_comparison: Mapping[str, str] | None,
 ) -> set[str]:
+    """Return the sections where both sources confirmed a reading change."""
+    return set(matched_change_fields(
+        previous_host, previous_comparison, current_host, current_comparison
+    ))
+
+
+def matched_change_fields(
+    previous_host: Any,
+    previous_comparison: Mapping[str, str] | None,
+    current_host: Any,
+    current_comparison: Mapping[str, str] | None,
+) -> dict[str, set[str]]:
     """Return sections with a confirmed meaningful change across two matched polls.
 
     Each section (``peripherals``, ``hub_batteries``) is evaluated independently.
@@ -264,19 +277,14 @@ def matched_changes(
     section with at least one valid entity-used reading changing on the same
     device identity (same battery ID or same peripheral kind and ID).
     """
-    changed: set[str] = set()
-    if _both_matched("hub_batteries", previous_comparison, current_comparison):
-        if _section_has_change(
-            _battery_readings(previous_host),
-            _battery_readings(current_host),
-        ):
-            changed.add("hub_batteries")
-    if _both_matched("peripherals", previous_comparison, current_comparison):
-        if _section_has_change(
-            _peripheral_readings(previous_host),
-            _peripheral_readings(current_host),
-        ):
-            changed.add("peripherals")
+    changed: dict[str, set[str]] = {}
+    for section, readings in (
+        ("hub_batteries", _battery_readings), ("peripherals", _peripheral_readings),
+    ):
+        if _both_matched(section, previous_comparison, current_comparison):
+            fields = _changed_fields(readings(previous_host), readings(current_host))
+            if fields:
+                changed[section] = fields
     return changed
 
 

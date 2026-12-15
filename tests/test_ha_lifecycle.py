@@ -319,6 +319,12 @@ async def _exercise_states(folder):
             assert hass.states.get(armed.entity_id).state == "off"
             assert hass.states.get(battery.entity_id).state == "22"
             await _check_peripheral_states(hass, panels[0], row, refresh)
+            await _check_communications(hass, panels, row, refresh)
+            coordinator = hass.data[DOMAIN][entries[0].entry_id][DATA_COORDINATOR]
+            duration = sensor.HikRefreshDuration(coordinator, entries[0].entry_id)
+            assert duration.native_unit_of_measurement == "ms"
+            assert duration.available and duration.native_value == coordinator.duration_ms
+            assert duration.native_value >= 0
     finally:
         for platform in platforms:
             await platform.async_reset()
@@ -369,3 +375,71 @@ async def _check_peripheral_states(hass, panel, row, refresh):
     assert state(repeater) == "20"
     assert state(row(0, "sensor", "hub-battery-voltage-0")) == "12"
     assert state(row(0, "binary_sensor", "keypad-0-tamper")) == "off"
+
+
+async def _check_communications(hass, panels, row, refresh):
+    """Late reporting, loss and recovery on two independent HA panel devices."""
+    links = {
+        "wired": "normal", "wifi": "break", "mobile": "break", "cloud": "normal",
+        "mobileSignal": "4", "wifiSignal": 0, "wifiName": "private-network",
+        "SIMNum": "private-sim",
+    }
+
+    def host():
+        panels[0].calls.append("host")
+        return {"AlarmHostStatus": {"HostStatus": {"ACConnect": False}, "CommuniStatus": links}}
+
+    def state(entity):
+        return hass.states.get(entity.entity_id).state
+
+    duration = row(0, "sensor", "refresh-duration")
+    assert duration.disabled_by == "integration"
+    failures = row(0, "sensor", "refresh-failures")
+    initial = int(state(failures))
+    with (
+        patch.object(panels[0], "host_status", side_effect=host),
+        patch.object(panels[1], "host_status", return_value={"CommuniStatus": {"wired": "break"}}),
+    ):
+        before = len(panels[0].calls)
+        await refresh(0)
+        assert len(panels[0].calls) - before == 5
+        await refresh(1)
+        wired, wifi, mobile, cloud, conflict = [
+            row(0, "binary_sensor", f"communication-{key}")
+            for key in ("wired", "wifi", "mobile", "cloud", "ip-conflict")
+        ]
+        peer = row(1, "binary_sensor", "communication-wired")
+        assert wired.device_id == failures.device_id != peer.device_id
+        assert state(wired) == state(cloud) == "on"
+        assert state(peer) == state(wifi) == state(mobile) == state(conflict) == "off"
+        assert hass.states.get(wired.entity_id).attributes["device_class"] == "connectivity"
+        assert hass.states.get(conflict.entity_id).attributes["device_class"] == "problem"
+        level = row(0, "sensor", "communication-wifi-signal")
+        cellular = row(0, "sensor", "communication-mobile-signal")
+        assert state(level) == "0" and state(cellular) == "4"
+        for entity in (level, cellular, wired, wifi, mobile, cloud, conflict):
+            assert entity.entity_category == "diagnostic"
+            attributes = str(hass.states.get(entity.entity_id).attributes)
+            assert "private-network" not in attributes and "private-sim" not in attributes
+        links.clear()
+        links.update(wired="ipConflict", mobileSignal=True, wifiSignal=5, cloud="unknown")
+        await refresh(0)
+        assert state(conflict) == "on"
+        for entity in (level, cellular, wired, wifi, mobile, cloud):
+            assert state(entity) == "unavailable"
+        links.clear()
+        await refresh(0)
+        assert state(conflict) == "unavailable"
+        links.update(wired="normal", mobileSignal=0, wifiSignal=4)
+        await refresh(0)
+        assert state(conflict) == "off" and state(wired) == "on"
+        assert state(level) == "4" and state(cellular) == "0"
+        panels[0].fail = True
+        for delta in (1, 2):
+            await refresh(0)
+            assert state(failures) == str(initial + delta)
+            assert state(wired) == "unavailable" and state(peer) == "off"
+        panels[0].fail = False
+        await refresh(0)
+        assert state(wired) == "on" and state(failures) == str(initial + 2)
+        assert row(0, "binary_sensor", "communication-wired").entity_id == wired.entity_id

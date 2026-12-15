@@ -81,6 +81,37 @@ def _compare_lists(host, direct, fields: dict[str, str]) -> str:
     return COMPARISON_BOTH_EMPTY if empty else COMPARISON_MATCH
 
 
+BATTERY_FIELDS = ("percent", "voltage", "status")
+BATTERY_DIFFERENCES = (*BATTERY_FIELDS, "inventory", "order", "other")
+
+
+def battery_differences(host: dict, direct: dict) -> frozenset[str]:
+    """Explain a validated 'different' pair once per category, matching rows by ID."""
+    left = {row["Battery"]["id"]: row for row in host["AlarmHostStatus"]["BatteryList"]}
+    right = {row["Battery"]["id"]: row for row in direct["BatteryList"]}
+    differences = set()
+    if left.keys() != right.keys():
+        differences.add("inventory")
+    elif list(left) != list(right):
+        differences.add("order")
+    for number in left.keys() & right.keys():
+        a, b = left[number], right[number]
+        for field in BATTERY_FIELDS:
+            if (field in a["Battery"]) != (field in b["Battery"]) or not _same(
+                a["Battery"].get(field), b["Battery"].get(field)
+            ):
+                differences.add(field)
+        for first, second, excluded in (
+            (a, b, ("Battery",)), (a["Battery"], b["Battery"], BATTERY_FIELDS)
+        ):
+            if any(
+                key not in first or key not in second or not _same(first[key], second[key])
+                for key in (first.keys() | second.keys()).difference(excluded)
+            ):
+                differences.add("other")
+    return frozenset(differences)
+
+
 def compare_poll_sources(
     host, peripherals, batteries, ac, *, ac_skipped: bool = False
 ) -> dict[str, str]:

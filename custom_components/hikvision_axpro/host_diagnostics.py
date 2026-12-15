@@ -290,3 +290,31 @@ def _host_ac(payload: Any) -> bool | None | object:
     if isinstance(value, bool):
         return value
     return None
+
+
+def communication_values(payload: Any) -> dict[str, bool | int]:
+    """Project documented CommuniStatus fields onto fixed diagnostic keys."""
+    if not isinstance(payload, dict):
+        return {}
+    host = payload.get("AlarmHostStatus", payload)
+    node = host.get("CommuniStatus") if isinstance(host, dict) else None
+    if not isinstance(node, dict):
+        return {}
+
+    values: dict[str, bool | int] = {}
+    for key in ("wired", "wifi", "mobile", "cloud"):
+        status = node.get(key)
+        if status in ("normal", "break"):
+            values[key] = status == "normal"
+    wired = node.get("wired")
+    if wired in ("normal", "break", "ipConflict"):
+        values["ip-conflict"] = wired == "ipConflict"
+
+    for key in ("wifi", "mobile"):
+        level = node.get(f"{key}Signal")
+        # The guide allows a string for mobileSignal. Both sample panels use numbers.
+        if key == "mobile" and level in ("0", "1", "2", "3", "4"):
+            level = int(level)
+        if type(level) is int and 0 <= level <= 4:
+            values[f"{key}-signal"] = level
+    return values

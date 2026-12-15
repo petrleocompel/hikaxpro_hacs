@@ -50,6 +50,7 @@ class StatusSnapshot:
     ac_sources: dict[str, str]
     read_ms: dict[str, int]
     duration_ms: int
+    battery_differences: frozenset[str] = frozenset()
     optional_errors: dict[str, str] = field(default_factory=dict)
 
 

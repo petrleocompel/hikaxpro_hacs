@@ -29,7 +29,7 @@ from .entity_discovery import track_diagnostics, track_zone_entities
 from .entity_id import build_entity_id
 from .hik_device import HikDevice
 from .model import DetectorType, Status, Zone
-from .host_entities import build_host_sensors
+from .host_entities import HikRefreshDuration, HikRefreshFailures, build_host_sensors
 from .peripheral_entities import (
     build_peripheral_sensors,
     register_peripheral_devices,
@@ -71,6 +71,8 @@ async def async_setup_entry(
         coordinator, entry, async_add_entities,
         build_siren_sensors, build_peripheral_sensors, build_host_sensors,
     )
+    devices.append(HikRefreshDuration(coordinator, entry.entry_id))
+    devices.append(HikRefreshFailures(coordinator, entry.entry_id))
     devices.extend(
         track_zone_entities(coordinator, entry, device_registry, async_add_entities, _zone_entities)
     )

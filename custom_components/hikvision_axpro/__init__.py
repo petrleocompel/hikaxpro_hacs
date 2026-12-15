@@ -69,7 +69,7 @@ from .model import (
     ZonesResponse,
     combined_alarm_state,
 )
-from .poll_comparison import compare_poll_sources
+from .poll_comparison import COMPARISON_DIFFERENT, battery_differences, compare_poll_sources
 from .poll_errors import classify_error
 from .poll_statistics import PollStatistics
 from .refresh import StatusRead, StatusSnapshot
@@ -680,15 +680,24 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
 
         read.checkpoint()
         read.section = "refresh"
+        comparison = compare_poll_sources(
+            host, comparable_peripherals, battery_payload, ac, ac_skipped=ac_skipped
+        )
+        differences = frozenset()
+        if comparison["hub_batteries"] == COMPARISON_DIFFERENT:
+            try:
+                differences = battery_differences(host, battery_payload)
+            except RecursionError:
+                # A shallow mismatch can mask deeply nested metadata in _same.
+                differences = frozenset({"other"})
         return StatusSnapshot(
             sub_systems=areas, state=state, zone_status=zone_status, zones=zones,
             relays_status=relays_status, sirens=sirens, keypads=keypads,
             repeaters=repeaters, extensions=extensions, remotes=remotes,
             host_status=host, host_status_node=node, ac_power_status=ac,
             hub_batteries=batteries,
-            poll_comparison=compare_poll_sources(
-                host, comparable_peripherals, battery_payload, ac, ac_skipped=ac_skipped
-            ),
+            poll_comparison=comparison,
+            battery_differences=differences,
             ac_sources=classify_ac_sources(
                 ac,
                 payload,
@@ -745,6 +754,10 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
             if kind != "timeout":
                 kind = read.errors.get(section, kind)
             self.poll_statistics.record_failure(section, kind)
+            if not self.last_update_success:
+                # HA suppresses listener notifications for consecutive failures.
+                # The local failure counter still changes while the panel is unavailable.
+                self.async_update_listeners()
             if isinstance(exc, _RESPONSE_ERRORS):
                 raise UpdateFailed("Invalid AX Pro status response") from None
             raise UpdateFailed("AX Pro status request failed") from None

@@ -25,6 +25,7 @@ from custom_components.hikvision_axpro.poll_evidence import (
     can_reuse_host_hub_batteries,
     can_reuse_host_peripherals,
     evaluate_host_reuse,
+    matched_change_fields,
     matched_changes,
 )
 
@@ -192,6 +193,9 @@ def test_matched_changes_both_sections_and_independent_gating():
         "hub_batteries",
     }
 
+    assert matched_change_fields(prev, prev_comp, curr, curr_comp) == {
+        "peripherals": {"Output.status"}, "hub_batteries": {"percent"},
+    }
     # Each section is gated independently by both comparison labels.
     for non_match in (
         COMPARISON_DIFFERENT,

@@ -1,4 +1,4 @@
-"""Panel host / AC / hub-battery sensors from documented status APIs."""
+"""Panel communication, refresh, health, power and battery diagnostics."""
 
 from __future__ import annotations
 
@@ -25,19 +25,32 @@ from .diagnostic_values import battery_index, finite_number, nonempty_text, perc
 from .entity_id import build_entity_id
 from .host_diagnostics import (
     ac_power_is_on,
+    communication_values,
     host_fault_count,
     host_health_summary,
     host_tamper_evident,
 )
 
 
+_LINK_NAMES = {
+    "wired": "LAN",
+    "wifi": "Wi-Fi",
+    "mobile": "Mobile network",
+    "cloud": "Cloud",
+    "ip-conflict": "LAN IP conflict",
+}
+_SIGNAL_NAMES = {"wifi-signal": "Wi-Fi signal level", "mobile-signal": "Mobile signal level"}
+
+
 def build_host_binary_sensors(
     coordinator: HikAxProDataUpdateCoordinator, entry_id: str
 ) -> list[BinarySensorEntity]:
     """Register once so a failed initial read can recover on the next poll."""
+    values = communication_values(getattr(coordinator, "host_status", None))
     return [
         HikAcPowerBinary(coordinator, entry_id),
         HikHostTamperBinary(coordinator, entry_id),
+        *(HikNetworkBinary(coordinator, entry_id, key) for key in _LINK_NAMES if key in values),
     ]
 
 
@@ -60,6 +73,10 @@ def build_host_sensors(
             )
     entities.append(HikHostStatusSensor(coordinator, entry_id))
     entities.append(HikHostFaultCountSensor(coordinator, entry_id))
+    values = communication_values(getattr(coordinator, "host_status", None))
+    entities.extend(
+        HikSignalLevel(coordinator, entry_id, key) for key in _SIGNAL_NAMES if key in values
+    )
     return entities
 
 
@@ -83,6 +100,107 @@ class HikPanelEntity(CoordinatorEntity):
             name=self.coordinator.device_name or "AX Pro",
             model=self.coordinator.device_model,
         )
+
+
+class HikNetworkBinary(HikPanelEntity, BinarySensorEntity):
+    """Report each panel link independently of the connection to Home Assistant."""
+
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(
+        self, coordinator: HikAxProDataUpdateCoordinator, entry_id: str, key: str
+    ) -> None:
+        super().__init__(coordinator, entry_id)
+        self._key = key
+        self._attr_name = _LINK_NAMES[key]
+        self._attr_device_class = (
+            BinarySensorDeviceClass.PROBLEM if key == "ip-conflict"
+            else BinarySensorDeviceClass.CONNECTIVITY
+        )
+        self._attr_unique_id = f"{entry_id}-communication-{key}"
+        self.entity_id = build_entity_id(
+            BINARY_SENSOR_DOMAIN, coordinator.device_name, "communication", key
+        )
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.is_on is not None
+
+    @property
+    def is_on(self) -> bool | None:
+        value = communication_values(self.coordinator.host_status).get(self._key)
+        return value if isinstance(value, bool) else None
+
+
+class HikSignalLevel(HikPanelEntity, SensorEntity):
+    """Vendor signal level from zero to four."""
+
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(
+        self, coordinator: HikAxProDataUpdateCoordinator, entry_id: str, key: str
+    ) -> None:
+        super().__init__(coordinator, entry_id)
+        self._key = key
+        self._attr_name = _SIGNAL_NAMES[key]
+        self._attr_unique_id = f"{entry_id}-communication-{key}"
+        self.entity_id = build_entity_id(SENSOR_DOMAIN, coordinator.device_name, "communication", key)
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.native_value is not None
+
+    @property
+    def native_value(self) -> int | None:
+        return communication_values(self.coordinator.host_status).get(self._key)
+
+
+class HikRefreshDuration(HikPanelEntity, SensorEntity):
+    """Duration of the latest successful refresh across all status calls."""
+
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_name = "Refresh duration"
+    _attr_native_unit_of_measurement = "ms"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_entity_registry_enabled_default = False
+
+    def __init__(
+        self, coordinator: HikAxProDataUpdateCoordinator, entry_id: str
+    ) -> None:
+        super().__init__(coordinator, entry_id)
+        self._attr_unique_id = f"{entry_id}-refresh-duration"
+        self.entity_id = build_entity_id(SENSOR_DOMAIN, coordinator.device_name, "refresh_duration")
+
+    @property
+    def native_value(self) -> int | None:
+        return self.coordinator.duration_ms
+
+
+class HikRefreshFailures(HikPanelEntity, SensorEntity):
+    """Local counter remains readable even when the last refresh failed."""
+
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_name = "Failed refreshes"
+
+    def __init__(
+        self, coordinator: HikAxProDataUpdateCoordinator, entry_id: str
+    ) -> None:
+        super().__init__(coordinator, entry_id)
+        self._attr_unique_id = f"{entry_id}-refresh-failures"
+        self.entity_id = build_entity_id(SENSOR_DOMAIN, coordinator.device_name, "refresh_failures")
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def native_value(self) -> int:
+        return self.coordinator.poll_statistics.failures
 
 
 class HikAcPowerBinary(HikPanelEntity, BinarySensorEntity):

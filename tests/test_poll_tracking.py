@@ -50,6 +50,12 @@ async def _exercise_changes(folder):
         panel.fail_error = None
         assert await accept("lowPower", 60) == before
         assert await accept("normal", 70) == {"peripherals": 2, "hub_batteries": 3}
+        fields = first.poll_statistics.snapshot()["matched_change_fields"]
+        assert fields == {"peripherals": {"Remote.charge": 2}, "hub_batteries": {"percent": 3}}
+        fields["peripherals"].clear()
+        assert first.poll_statistics.snapshot()["matched_change_fields"]["peripherals"] == {
+            "Remote.charge": 2
+        }
         await peer.async_refresh()
         assert peer.poll_statistics.snapshot()["matched_changes"] == empty
         assert peer.poll_statistics.snapshot()["failed_reads"] == {}
@@ -140,5 +146,55 @@ async def _exercise_dropped_sections(folder):
             assert coord.poll_comparison["peripherals"] == "unavailable"
             assert coord.poll_comparison["hub_batteries"] == "match"
         assert coord.poll_statistics.snapshot()["matched_changes"]["peripherals"] == 0
+    finally:
+        await hass.async_stop(force=True)
+
+
+def test_battery_difference_categories_are_anonymous_and_consecutive(tmp_path):
+    asyncio.run(_exercise_battery_differences(tmp_path))
+
+
+async def _exercise_battery_differences(folder):
+    hass, _, _ = await _load(folder)
+    panel = _StatsPanel(1)
+    coord = coordinator(hass, panel)
+
+    async def sample():
+        before = len(panel.calls)
+        await coord.async_refresh()
+        assert coord.last_update_success and len(panel.calls) - before == 5
+        result = coord.poll_statistics.snapshot()
+        assert "private-" not in json.dumps(result)
+        return result
+
+    try:
+        panel.batteries_direct.append({"Battery": {"id": 1, "voltage": 0}})
+        panel.batteries_host = deepcopy(panel.batteries_direct[::-1])
+        result = await sample()
+        assert result["battery_differences"] == {
+            "percent": 0, "voltage": 0, "status": 0, "inventory": 0, "order": 1, "other": 0,
+        }
+        panel.batteries_host.reverse()
+        await sample()
+        panel.batteries_host[0]["Battery"].update(voltage=12.0, status=None, percent=0)
+        panel.batteries_host[1]["Battery"].update(voltage=False, **{"private-key": "private-value"})
+        panel.batteries_host[0]["private-wrapper"] = "private-label"
+        result = await sample()
+        assert result["battery_differences"] == {
+            "percent": 1, "voltage": 1, "status": 1, "inventory": 0, "order": 1, "other": 1,
+        }
+        assert result["battery_match_after_difference"] == 1
+        result["battery_differences"].clear()
+        panel.batteries_host = deepcopy(panel.batteries_direct[:1])
+        result = await sample()
+        assert result["battery_differences"]["inventory"] == 1
+        assert result["battery_differences"]["voltage"] == 1
+        panel.fail_error = ConnectionResetError("private-error")
+        await coord.async_refresh()
+        panel.fail_error = None
+        panel.batteries_host = deepcopy(panel.batteries_direct)
+        assert (await sample())["battery_match_after_difference"] == 1
+        panel.batteries_host[0]["Battery"]["id"] = 1  # duplicate, unavailable
+        assert (await sample())["battery_differences"] == result["battery_differences"]
     finally:
         await hass.async_stop(force=True)

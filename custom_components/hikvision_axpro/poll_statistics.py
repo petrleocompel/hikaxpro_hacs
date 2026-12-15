@@ -6,9 +6,11 @@ from collections.abc import Mapping
 from typing import Any
 
 from .host_diagnostics import AC_SOURCE_STATUSES
-from .poll_comparison import COMPARISON_LABELS
+from .poll_comparison import (
+    BATTERY_DIFFERENCES, COMPARISON_DIFFERENT, COMPARISON_LABELS, COMPARISON_MATCH,
+)
 from .poll_errors import ERROR_KINDS
-from .poll_evidence import EVIDENCE_SECTIONS, matched_changes
+from .poll_evidence import EVIDENCE_SECTIONS, matched_change_fields
 from .refresh import READ_SECTIONS, StatusSnapshot
 
 AC_SOURCES: tuple[str, ...] = ("direct", "host")
@@ -33,6 +35,9 @@ class PollStatistics:
         "_failed_reads",
         "_optional_errors",
         "_matched_changes",
+        "_matched_fields",
+        "_battery_differences",
+        "_battery_rematches",
         "_has_previous",
     )
 
@@ -41,6 +46,9 @@ class PollStatistics:
         self._failures: int = 0
         self._failed_reads: dict[str, dict[str, int]] = {}
         self._optional_errors: dict[str, dict[str, int]] = {}
+        self._battery_differences = dict.fromkeys(BATTERY_DIFFERENCES, 0)
+        self._battery_rematches = 0
+        self._matched_fields: dict[str, dict[str, int]] = {key: {} for key in EVIDENCE_SECTIONS}
         self._matched_changes = dict.fromkeys(EVIDENCE_SECTIONS, 0)
         self._has_previous = False
         self._duration_ms_total: int = 0
@@ -70,10 +78,25 @@ class PollStatistics:
     ) -> None:
         """Record one accepted status snapshot."""
         if self._has_previous:
-            for section in matched_changes(
+            changes = matched_change_fields(
                 previous_host, previous_comparison, result.host_status, result.poll_comparison
-            ):
+            )
+            for section, fields in changes.items():
                 self._matched_changes[section] += 1
+                counts = self._matched_fields[section]
+                for field in fields:
+                    counts[field] = counts.get(field, 0) + 1
+        if isinstance(result.poll_comparison, Mapping):
+            outcome = result.poll_comparison.get("hub_batteries")
+            if outcome == COMPARISON_DIFFERENT:
+                for category in self._battery_differences.keys() & result.battery_differences:
+                    self._battery_differences[category] += 1
+            elif (
+                outcome == COMPARISON_MATCH and self._has_previous
+                and previous_comparison is not None
+                and previous_comparison.get("hub_batteries") == COMPARISON_DIFFERENT
+            ):
+                self._battery_rematches += 1
         self._has_previous = True
         for section, kind in result.optional_errors.items():
             if section in ("host", "ac_power", "hub_batteries"):
@@ -123,6 +146,11 @@ class PollStatistics:
             "failed_reads": {key: dict(counts) for key, counts in self._failed_reads.items()},
             "optional_errors": {key: dict(counts) for key, counts in self._optional_errors.items()},
             "matched_changes": dict(self._matched_changes),
+            "matched_change_fields": {
+                section: dict(counts) for section, counts in self._matched_fields.items()
+            },
+            "battery_differences": dict(self._battery_differences),
+            "battery_match_after_difference": self._battery_rematches,
             "avg_duration_ms": avg_duration_ms,
             "avg_read_ms": avg_read_ms,
             "poll_comparison": {

@@ -13,6 +13,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from . import HikAxProDataUpdateCoordinator
 from .const import DOMAIN
 from .diagnostic_values import battery_index
+from .host_diagnostics import communication_values
 from .model import DetectorType, Zone, zone_device_model
 
 _LOGGER = logging.getLogger(__name__)
@@ -89,7 +90,8 @@ def _diagnostic_inventory(coordinator: HikAxProDataUpdateCoordinator) -> tuple:
         )
         for battery_id, battery in battery_index(coordinator.hub_batteries).items()
     )
-    return devices, frozenset(coordinator.remotes), batteries
+    links = communication_values(getattr(coordinator, "host_status", None))
+    return devices, frozenset(coordinator.remotes), batteries, frozenset(links)
 
 
 def track_diagnostics(
