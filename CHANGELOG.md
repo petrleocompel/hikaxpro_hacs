@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.0.0-alpha.2
+- **fix** — Show unavailable for missing area data and report arming transitions. Restore individual area entities after a successful refresh, including areas absent at startup.
+- **fix** — Allow Home Assistant to retry setup after malformed initial status data without exposing the response.
+- **feat** — Download a per-entry diagnostic summary with refresh health and device counts from memory.
+- **fix** — Keep options defaults local to each form, validate the polling interval and avoid duplicating credentials in options on save.
+- **fix** — Replace raw response and device logs with summaries. The logging option applies to one entry and leaves the shared client logger alone.
+- **feat** — Localize panel selection errors and the registry setup error in all nine languages.
+
 ## v4.0.0-alpha.1
 - **breaking change**: migrate entities keyed by the panel name to a per-entry registry key. Back up Home Assistant before upgrading. Keep existing config entries. See the [upgrade and rollback guide](docs/V4.md).
 - **breaking change**: panel services require an explicit `config_entry_id` when multiple panels are configured, even if only one is currently loaded. The action editor lists AX Pro entries for selection.

@@ -106,6 +106,13 @@ Warning for now. Newer firmware was reported that causes instabilities.
 
 Download the [zip](https://github.com/petrleocompel/hikaxpro_hacs/archive/refs/heads/master.zip) and extract it. Copy the folder `hikaxpro_hacs` to your `custom_components` folder.
 
+## Diagnostics in v4
+
+Use the diagnostics download for one AX Pro entry to inspect refresh health
+and device counts without contacting the panel. The optional refresh log also
+shows counts. Keep full logs private. See [the v4 guide](docs/V4.md) for what
+is included and how to handle unavailable area readings.
+
 ## FAQ
 
 ### Can I see sensors with this?
