@@ -89,7 +89,9 @@ Both latest refreshes succeeded with six logical reads. The two failed
 M-WE refreshes were separate from the optional AC failures. The HA log
 reported two status request failures. The recorder shows two periods of
 AC entity unavailability, each followed by a valid reading after 30.1 s.
-The failing section and cause are unknown.
+The operator confirmed a router update and restart on the network path.
+Keep both failures in the observed totals. The exports do not identify
+which read failed.
 
 The standalone AC read failed in every accepted cycle while host fallback
 was available. The comparison therefore had no pair of AC readings to
@@ -102,6 +104,8 @@ operator also reported that activity appeared consistent with normal use.
 Short transitions between polls remain unverified.
 
 ### Next validation
+
+See the [Alpha 6 implementation plan](ALPHA_6.md).
 
 Test a host-first AC strategy offline, with a direct read only when the
 host field is absent or invalid. A boolean false is valid. Compare with
