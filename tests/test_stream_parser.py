@@ -5,12 +5,15 @@ from __future__ import annotations
 import json
 import pytest
 
+from custom_components.hikvision_axpro import stream_parser
 from custom_components.hikvision_axpro.stream_parser import (
+    CID_SHAPE_FLAGS,
     COUNT_KEYS,
     MAX_PART_BYTES,
     MAX_PART_HEADER_BYTES,
     MAX_PARTS,
     MAX_XML_DEPTH,
+    MESSAGE_SHAPE_FLAGS,
     MultipartStreamParser,
     classify_part,
     parse_multipart_content_type,
@@ -616,3 +619,739 @@ def test_first_delimiter_locks_framing(wire, other):
     assert not parser.closed
     parser.feed(_stream([_part(message, boundary=wire)], boundary=wire))
     assert parser.closed and counts["cid_inactive"] == 2
+
+
+def _observe_single(
+    media_type: str | None,
+    body: bytes,
+    *,
+    boundary: str = "boundary",
+    chunk_size: int | None = None,
+) -> tuple[dict[str, int], list[tuple[str, frozenset[str]]]]:
+    counts = _fresh_counts()
+    events: list[tuple[str, frozenset[str]]] = []
+    parser = MultipartStreamParser(
+        boundary,
+        counts,
+        on_message=lambda key, flags: events.append((key, flags)),
+    )
+    raw = _stream([_part(body, boundary=boundary, content_type=media_type)], boundary=boundary)
+    if chunk_size is None:
+        parser.feed(raw)
+    else:
+        for idx in range(0, len(raw), chunk_size):
+            parser.feed(raw[idx : idx + chunk_size])
+    parser.finish()
+    return counts, events
+
+
+def test_shape_flag_allowlists_are_fixed_safe_tuples() -> None:
+    assert isinstance(CID_SHAPE_FLAGS, tuple)
+    assert len(CID_SHAPE_FLAGS) == len(set(CID_SHAPE_FLAGS))
+    assert CID_SHAPE_FLAGS == (
+        "container",
+        "uppercase",
+        "lowercase",
+        "ambiguous",
+        "type",
+        "zone_alarm_tamper",
+        "arm_and_disarm",
+        "code",
+        "zone",
+        "system",
+        "trigger",
+        "upload",
+        "code_1103",
+    )
+    assert isinstance(MESSAGE_SHAPE_FLAGS, tuple)
+    assert len(MESSAGE_SHAPE_FLAGS) == len(set(MESSAGE_SHAPE_FLAGS))
+    assert MESSAGE_SHAPE_FLAGS == (*CID_SHAPE_FLAGS, "pir")
+
+
+def test_on_message_callback_contract_order_limit_and_single_pass(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    counts = _fresh_counts()
+    # on_message must be keyword-only.
+    with pytest.raises(TypeError):
+        MultipartStreamParser("b", counts, lambda _k, _f: None)  # type: ignore[misc]
+
+    json_calls = 0
+    orig_json_loads = stream_parser.json.loads
+
+    def counting_json_loads(*args, **kwargs):
+        nonlocal json_calls
+        json_calls += 1
+        return orig_json_loads(*args, **kwargs)
+
+    xml_calls = 0
+    orig_xml_parser = stream_parser.ET.XMLParser
+
+    def counting_xml_parser(*args, **kwargs):
+        nonlocal xml_calls
+        xml_calls += 1
+        return orig_xml_parser(*args, **kwargs)
+
+    monkeypatch.setattr(stream_parser.json, "loads", counting_json_loads)
+    monkeypatch.setattr(stream_parser.ET, "XMLParser", counting_xml_parser)
+
+    observed: list[tuple[str, frozenset[str], int, int, bool, int]] = []
+    parser: MultipartStreamParser
+
+    def on_message(key: str, flags: frozenset[str]) -> None:
+        assert type(flags) is frozenset
+        assert key in COUNT_KEYS
+        assert flags <= set(MESSAGE_SHAPE_FLAGS)
+        observed.append(
+            (
+                key,
+                flags,
+                counts[key],
+                parser.completed_parts,
+                parser.part_limit_reached,
+                len(parser._part_body),
+            )
+        )
+
+    parser = MultipartStreamParser("b", counts, max_parts=4, on_message=on_message)
+    msg_json = json.dumps(
+        {
+            "eventType": "cidEvent",
+            "eventState": "active",
+            "CIDEvent": {"type": "zoneAlarmTamper", "code": 1103},
+        }
+    ).encode()
+    msg_xml = (
+        b"<EventNotificationAlert>"
+        b"<eventType>videoloss</eventType><eventState>inactive</eventState>"
+        b"</EventNotificationAlert>"
+    )
+    msg_ignored_jpeg = b"\xff\xd8\xff\xe0binary"
+    msg_inactive = b'{"eventType":"cidEvent","eventState":"inactive"}'
+    msg_after_limit = b'{"eventType":"heartBeat","eventState":"active"}'
+
+    stream = _stream(
+        [
+            _part(msg_json, boundary="b", content_type="application/json"),
+            _part(msg_ignored_jpeg, boundary="b", content_type="image/jpeg"),
+            _part(msg_xml, boundary="b", content_type="application/xml"),
+            _part(msg_inactive, boundary="b", content_type="application/json"),
+            _part(msg_after_limit, boundary="b", content_type="application/json"),
+        ],
+        boundary="b",
+    )
+    parser.feed(stream)
+    parser.finish()
+
+    assert parser.part_limit_reached is True
+    assert parser.completed_parts == 4
+    # Exactly one parse per JSON/XML part up to max_parts; none for skipped binary or post-limit parts.
+    assert json_calls == 2
+    assert xml_calls == 1
+    assert observed == [
+        (
+            "cid_zone_alarm_tamper",
+            frozenset({"container", "uppercase", "type", "zone_alarm_tamper", "code", "code_1103"}),
+            1,
+            1,
+            False,
+            0,
+        ),
+        ("heartbeat_videoloss_inactive", frozenset(), 1, 3, False, 0),
+        ("cid_inactive", frozenset(), 1, 4, True, 0),
+    ]
+    assert counts["heartbeat_active"] == 0
+
+
+def test_on_message_heartbeat_vs_empty_inactive_and_non_cid() -> None:
+    cases = [
+        # Documented heartbeats always produce empty flags (even if bogus CIDEvent is attached).
+        (
+            "application/json",
+            json.dumps(
+                {
+                    "eventType": "videoloss",
+                    "eventState": "inactive",
+                    "CIDEvent": {"type": "zoneAlarmTamper", "code": 1103},
+                }
+            ).encode(),
+            "heartbeat_videoloss_inactive",
+            frozenset(),
+        ),
+        (
+            "application/xml",
+            (
+                b"<EventNotificationAlert>"
+                b"<eventType>videoloss</eventType><eventState>inactive</eventState>"
+                b"<CIDEvent><type>zoneAlarmTamper</type><code>1103</code></CIDEvent>"
+                b"</EventNotificationAlert>"
+            ),
+            "heartbeat_videoloss_inactive",
+            frozenset(),
+        ),
+        (
+            "application/json",
+            json.dumps({"eventType": "heartBeat", "eventState": "active"}).encode(),
+            "heartbeat_active",
+            frozenset(),
+        ),
+        (
+            "application/xml",
+            b"<EventNotificationAlert><eventType>heartBeat</eventType><eventState>active</eventState></EventNotificationAlert>",
+            "heartbeat_active",
+            frozenset(),
+        ),
+        # Empty inactive cidEvent (no CID container at all) -> empty flags.
+        (
+            "application/json",
+            json.dumps({"eventType": "cidEvent", "eventState": "inactive"}).encode(),
+            "cid_inactive",
+            frozenset(),
+        ),
+        (
+            "application/xml",
+            b"<EventNotificationAlert><eventType>cidEvent</eventType><eventState>inactive</eventState></EventNotificationAlert>",
+            "cid_inactive",
+            frozenset(),
+        ),
+        # Inactive cidEvent with an empty container object -> container + casing only.
+        (
+            "application/json",
+            json.dumps({"eventType": "cidEvent", "eventState": "inactive", "CIDEvent": {}}).encode(),
+            "cid_inactive",
+            frozenset({"container", "uppercase"}),
+        ),
+        (
+            "application/xml",
+            b"<EventNotificationAlert><eventType>cidEvent</eventType><eventState>inactive</eventState><cidEvent/></EventNotificationAlert>",
+            "cid_inactive",
+            frozenset({"container", "lowercase"}),
+        ),
+        # Non-CID other messages -> empty flags, except exact top-level eventType PIR.
+        (
+            "application/json",
+            json.dumps({"eventType": "VMD", "eventState": "active"}).encode(),
+            "other_messages",
+            frozenset(),
+        ),
+        (
+            "application/json",
+            json.dumps(
+                {
+                    "eventType": "PIR",
+                    "eventState": "active",
+                    "CIDEvent": {"type": "zoneAlarmTamper", "code": 1103},
+                }
+            ).encode(),
+            "other_messages",
+            frozenset({"pir"}),
+        ),
+        (
+            "application/xml",
+            b"<EventNotificationAlert><eventType>PIR</eventType><eventState>active</eventState></EventNotificationAlert>",
+            "other_messages",
+            frozenset({"pir"}),
+        ),
+        (
+            "application/json",
+            json.dumps({"eventType": "pir", "eventState": "active"}).encode(),
+            "other_messages",
+            frozenset(),
+        ),
+        (
+            "application/json",
+            json.dumps({"eventType": "PIRMotion", "eventState": "active"}).encode(),
+            "other_messages",
+            frozenset(),
+        ),
+    ]
+
+    for media, body, expected_key, expected_flags in cases:
+        counts, events = _observe_single(media, body)
+        assert counts[expected_key] == 1
+        assert sum(counts.values()) == 1
+        assert events == [(expected_key, expected_flags)]
+
+
+def test_on_message_typed_inactive_json_and_xml() -> None:
+    inactive_tamper_json = json.dumps(
+        {
+            "eventType": "cidEvent",
+            "eventState": "inactive",
+            "CIDEvent": {
+                "type": "zoneAlarmTamper",
+                "code": "1103",
+                "zone": 0,
+                "system": 0,
+            },
+        }
+    ).encode()
+    inactive_arm_xml = (
+        b"<EventNotificationAlert>"
+        b"<eventType>cidEvent</eventType><eventState>inactive</eventState>"
+        b"<cidEvent>"
+        b"<type>armAndDisarm</type><code>0</code><zone>0</zone>"
+        b"<system>0</system><trigger>0</trigger><upload>2026-12-15T00:00:00Z</upload>"
+        b"</cidEvent>"
+        b"</EventNotificationAlert>"
+    )
+    inactive_unknown_type_json = json.dumps(
+        {
+            "eventType": "cidEvent",
+            "eventState": "inactive",
+            "cidEvent": {"type": "canaryFutureCidType"},
+        }
+    ).encode()
+
+    counts1, events1 = _observe_single("application/json", inactive_tamper_json)
+    assert counts1["cid_inactive"] == 1
+    assert counts1["cid_zone_alarm_tamper"] == 0
+    assert events1 == [
+        (
+            "cid_inactive",
+            frozenset(
+                {
+                    "container",
+                    "uppercase",
+                    "type",
+                    "zone_alarm_tamper",
+                    "code",
+                    "code_1103",
+                    "zone",
+                    "system",
+                }
+            ),
+        )
+    ]
+
+    counts2, events2 = _observe_single("application/xml", inactive_arm_xml)
+    assert counts2["cid_inactive"] == 1
+    assert counts2["cid_arm_and_disarm"] == 0
+    assert events2 == [
+        (
+            "cid_inactive",
+            frozenset(
+                {
+                    "container",
+                    "lowercase",
+                    "type",
+                    "arm_and_disarm",
+                    "code",
+                    "zone",
+                    "system",
+                    "trigger",
+                    "upload",
+                }
+            ),
+        )
+    ]
+
+    counts3, events3 = _observe_single("application/json", inactive_unknown_type_json)
+    assert counts3["cid_inactive"] == 1
+    assert events3 == [("cid_inactive", frozenset({"container", "lowercase", "type"}))]
+
+
+def test_on_message_active_issue_143_example_scalars_and_no_cross_record_bleed() -> None:
+    # Documented issue #143 active zoneAlarmTamper example (JSON, wrapped, single-array, XML).
+    issue_143_payload = {
+        "ipAddress": "192.0.2.10",
+        "macAddress": "00:11:22:33:44:55",
+        "dateTime": "2024-12-12T10:00:01+01:00",
+        "eventType": "cidEvent",
+        "eventState": "active",
+        "CIDEvent": {
+            "code": 1103,
+            "type": "zoneAlarmTamper",
+            "zone": 1,
+            "system": 1,
+            "trigger": "2024-12-12T10:00:00Z",
+            "upload": "2024-12-12T10:00:01Z",
+        },
+    }
+    expected_143_flags = frozenset(
+        {
+            "container",
+            "uppercase",
+            "type",
+            "zone_alarm_tamper",
+            "code",
+            "code_1103",
+            "zone",
+            "system",
+            "trigger",
+            "upload",
+        }
+    )
+    issue_143_xml = (
+        b'<?xml version="1.0" encoding="UTF-8"?>'
+        b'<EventNotificationAlert version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">'
+        b"<eventType>cidEvent</eventType><eventState>active</eventState>"
+        b'<CIDEvent version="2.0">'
+        b"<type>zoneAlarmTamper</type><code>1103</code><zone>1</zone>"
+        b"<system>1</system><trigger>2024-12-12T10:00:00Z</trigger><upload>2024-12-12T10:00:01Z</upload>"
+        b"</CIDEvent>"
+        b"</EventNotificationAlert>"
+    )
+
+    for media, body in (
+        ("application/json", json.dumps(issue_143_payload).encode()),
+        ("application/json", json.dumps({"EventNotificationAlert": issue_143_payload}).encode()),
+        ("application/json", json.dumps([issue_143_payload]).encode()),
+        ("application/xml", issue_143_xml),
+    ):
+        counts, events = _observe_single(media, body, chunk_size=7)
+        assert counts["cid_zone_alarm_tamper"] == 1
+        assert events == [("cid_zone_alarm_tamper", expected_143_flags)]
+
+    # Verify explicit zeros, unusable values, strict code_1103 rules, and zero bleed across records.
+    counts = _fresh_counts()
+    events: list[tuple[str, frozenset[str]]] = []
+    parser = MultipartStreamParser(
+        "--boundary",
+        counts,
+        on_message=lambda key, flags: events.append((key, flags)),
+    )
+    parts = [
+        # 1) Issue #143 active event
+        _part(json.dumps(issue_143_payload).encode(), boundary="boundary"),
+        # 2) Empty inactive right after must NOT inherit any flags from record 1
+        _part(b'{"eventType":"cidEvent","eventState":"inactive"}', boundary="boundary"),
+        # 3) Explicit zero scalars + non-1103 codes + unusable values
+        _part(
+            json.dumps(
+                {
+                    "eventType": "cidEvent",
+                    "eventState": "active",
+                    "cidEvent": {
+                        "type": "armAndDisarm",
+                        "code": " 1103 ",
+                        "zone": 0,
+                        "system": 0.0,
+                        "trigger": False,
+                        "upload": None,
+                    },
+                }
+            ).encode(),
+            boundary="boundary",
+        ),
+        # 4) Float 1103.0 and non-finite / empty / non-scalar fields
+        _part(
+            b'{"eventType":"cidEvent","eventState":"active","CIDEvent":'
+            b'{"type":"   ","code":1103.0,"zone":NaN,"system":Infinity,"trigger":[],"upload":{}}}',
+            boundary="boundary",
+        ),
+        # 5) XML padded code " 1103 " is a usable code but NOT exact '1103'; empty/nested tags ignored
+        _part(
+            (
+                b"<EventNotificationAlert>"
+                b"<eventType>cidEvent</eventType><eventState>active</eventState>"
+                b"<CIDEvent>"
+                b"<code> 1103 </code><zone/><system>   </system>"
+                b"<trigger><nested>1</nested></trigger><upload>0</upload>"
+                b"</CIDEvent>"
+                b"</EventNotificationAlert>"
+            ),
+            boundary="boundary",
+            content_type="application/xml",
+        ),
+    ]
+    raw = _stream(parts, boundary="boundary")
+    for idx in range(0, len(raw), 5):
+        parser.feed(raw[idx : idx + 5])
+    parser.finish()
+
+    assert parser.closed is True
+    assert events == [
+        ("cid_zone_alarm_tamper", expected_143_flags),
+        ("cid_inactive", frozenset()),
+        (
+            "cid_arm_and_disarm",
+            frozenset({"container", "lowercase", "type", "arm_and_disarm", "code", "zone", "system"}),
+        ),
+        ("cid_active_other", frozenset({"container", "uppercase", "code"})),
+        ("cid_active_other", frozenset({"container", "uppercase", "code", "upload"})),
+    ]
+
+
+def test_on_message_conflicts_ambiguous_and_malformed_containers() -> None:
+    ambiguous_cases = [
+        # Dual containers in JSON (active and inactive)
+        (
+            "application/json",
+            json.dumps(
+                {
+                    "eventType": "cidEvent",
+                    "eventState": "active",
+                    "CIDEvent": {"type": "zoneAlarmTamper", "code": 1103},
+                    "cidEvent": {"type": "armAndDisarm"},
+                }
+            ).encode(),
+            "cid_active_other",
+        ),
+        (
+            "application/json",
+            json.dumps(
+                {
+                    "eventType": "cidEvent",
+                    "eventState": "inactive",
+                    "CIDEvent": {},
+                    "cidEvent": {},
+                }
+            ).encode(),
+            "cid_inactive",
+        ),
+        # Malformed JSON container types
+        (
+            "application/json",
+            json.dumps({"eventType": "cidEvent", "eventState": "active", "CIDEvent": None}).encode(),
+            "cid_active_other",
+        ),
+        (
+            "application/json",
+            json.dumps({"eventType": "cidEvent", "eventState": "active", "CIDEvent": ["zoneAlarmTamper"]}).encode(),
+            "cid_active_other",
+        ),
+        (
+            "application/json",
+            json.dumps({"eventType": "cidEvent", "eventState": "inactive", "cidEvent": "1103"}).encode(),
+            "cid_inactive",
+        ),
+        (
+            "application/json",
+            json.dumps({"eventType": "cidEvent", "eventState": "active", "CIDEvent": True}).encode(),
+            "cid_active_other",
+        ),
+        # Multiple XML containers
+        (
+            "application/xml",
+            (
+                b"<EventNotificationAlert>"
+                b"<eventType>cidEvent</eventType><eventState>active</eventState>"
+                b"<CIDEvent><type>zoneAlarmTamper</type></CIDEvent>"
+                b"<cidEvent><type>armAndDisarm</type></cidEvent>"
+                b"</EventNotificationAlert>"
+            ),
+            "cid_active_other",
+        ),
+        (
+            "application/xml",
+            (
+                b"<EventNotificationAlert>"
+                b"<eventType>cidEvent</eventType><eventState>inactive</eventState>"
+                b"<CIDEvent><type>zoneAlarmTamper</type></CIDEvent>"
+                b"<CIDEvent><type>zoneAlarmTamper</type></CIDEvent>"
+                b"</EventNotificationAlert>"
+            ),
+            "cid_inactive",
+        ),
+        # Malformed XML container (direct text or mixed child tail)
+        (
+            "application/xml",
+            (
+                b"<EventNotificationAlert>"
+                b"<eventType>cidEvent</eventType><eventState>active</eventState>"
+                b"<CIDEvent>1103</CIDEvent>"
+                b"</EventNotificationAlert>"
+            ),
+            "cid_active_other",
+        ),
+        (
+            "application/xml",
+            (
+                b"<EventNotificationAlert>"
+                b"<eventType>cidEvent</eventType><eventState>active</eventState>"
+                b"<CIDEvent>stray<type>zoneAlarmTamper</type></CIDEvent>"
+                b"</EventNotificationAlert>"
+            ),
+            "cid_active_other",
+        ),
+        (
+            "application/xml",
+            (
+                b"<EventNotificationAlert>"
+                b"<eventType>cidEvent</eventType><eventState>active</eventState>"
+                b"<CIDEvent><type>zoneAlarmTamper</type>tail</CIDEvent>"
+                b"</EventNotificationAlert>"
+            ),
+            "cid_active_other",
+        ),
+    ]
+
+    for media, body, expected_key in ambiguous_cases:
+        counts, events = _observe_single(media, body)
+        assert counts[expected_key] == 1
+        assert events == [(expected_key, frozenset({"ambiguous"}))]
+
+    # XML duplicate sibling fields inside one container never pick either conflicting value.
+    dup_xml_type = (
+        b"<EventNotificationAlert>"
+        b"<eventType>cidEvent</eventType><eventState>active</eventState>"
+        b"<CIDEvent><type>zoneAlarmTamper</type><type>armAndDisarm</type></CIDEvent>"
+        b"</EventNotificationAlert>"
+    )
+    _, dup_type_events = _observe_single("application/xml", dup_xml_type)
+    assert dup_type_events == [("cid_active_other", frozenset({"container", "uppercase"}))]
+
+    dup_xml_code = (
+        b"<EventNotificationAlert>"
+        b"<eventType>cidEvent</eventType><eventState>active</eventState>"
+        b"<CIDEvent><type>zoneAlarmTamper</type><code>1103</code><code>1104</code></CIDEvent>"
+        b"</EventNotificationAlert>"
+    )
+    _, dup_code_events = _observe_single("application/xml", dup_xml_code)
+    assert dup_code_events == [
+        (
+            "cid_zone_alarm_tamper",
+            frozenset({"container", "uppercase", "type", "zone_alarm_tamper"}),
+        )
+    ]
+
+    # Strict duplicate rejection, multi-record arrays, mixed wrappers, and unsafe XML
+    # must neither increment counters nor invoke on_message.
+    rejected_cases = [
+        ("application/json", b'{"eventType":"cidEvent","eventType":"videoloss","eventState":"inactive"}'),
+        ("application/json", b'{"eventType":"cidEvent","eventState":"active","CIDEvent":{"code":1103,"code":1104}}'),
+        (
+            "application/json",
+            json.dumps(
+                [
+                    {"eventType": "cidEvent"},
+                    {"eventState": "active", "CIDEvent": {"type": "zoneAlarmTamper", "code": 1103}},
+                ]
+            ).encode(),
+        ),
+        (
+            "application/json",
+            json.dumps(
+                {
+                    "eventType": "cidEvent",
+                    "EventNotificationAlert": {"eventState": "active", "CIDEvent": {"code": 1103}},
+                }
+            ).encode(),
+        ),
+        (
+            "application/xml",
+            (
+                b'<!DOCTYPE x [<!ENTITY e "1103">]>'
+                b"<EventNotificationAlert><eventType>cidEvent</eventType><eventState>active</eventState>"
+                b"<CIDEvent><code>&e;</code></CIDEvent></EventNotificationAlert>"
+            ),
+        ),
+    ]
+    for media, body in rejected_cases:
+        counts, events = _observe_single(media, body)
+        assert sum(counts.values()) == 0
+        assert events == []
+
+    # cidEvent without recognized eventState stays other_messages while preserving CID shape flags.
+    missing_state_cid = json.dumps(
+        {
+            "eventType": "cidEvent",
+            "CIDEvent": {"type": "zoneAlarmTamper", "code": 1103},
+        }
+    ).encode()
+    counts_ms, events_ms = _observe_single("application/json", missing_state_cid)
+    assert counts_ms["other_messages"] == 1
+    assert events_ms == [
+        (
+            "other_messages",
+            frozenset({"container", "uppercase", "type", "zone_alarm_tamper", "code", "code_1103"}),
+        )
+    ]
+
+
+def test_on_message_privacy_withholds_canaries_and_clears_buffers() -> None:
+    canaries = [
+        "CANARY_IP_192_0_2_99",
+        "CANARY_MAC_AA_BB_CC",
+        "CANARY_USER_ALICE",
+        "CANARY_SECRET_PASS",
+        "CANARY_ACCOUNT_4242",
+        "CANARY_EVENT_TYPE",
+        "CANARY_CID_TYPE",
+        "CANARY_FIELD_NAME",
+        "CANARY_FIELD_VAL",
+        "CANARY_CODE_9876",
+        "CANARY_ZONE_FRONT_DOOR",
+        "CANARY_SYS_MAIN",
+        "CANARY_TRIGGER_TS",
+        "CANARY_UPLOAD_TS",
+        "CANARY_ATTR_NAME",
+        "CANARY_ATTR_VAL",
+    ]
+    json_cid_canary = json.dumps(
+        {
+            "ipAddress": "CANARY_IP_192_0_2_99",
+            "macAddress": "CANARY_MAC_AA_BB_CC",
+            "userName": "CANARY_USER_ALICE",
+            "password": "CANARY_SECRET_PASS",
+            "eventType": "cidEvent",
+            "eventState": "active",
+            "CIDEvent": {
+                "type": "CANARY_CID_TYPE",
+                "code": "CANARY_CODE_9876",
+                "zone": "CANARY_ZONE_FRONT_DOOR",
+                "system": "CANARY_SYS_MAIN",
+                "trigger": "CANARY_TRIGGER_TS",
+                "upload": "CANARY_UPLOAD_TS",
+                "account": "CANARY_ACCOUNT_4242",
+                "CANARY_FIELD_NAME": "CANARY_FIELD_VAL",
+            },
+        }
+    ).encode()
+    json_other_canary = json.dumps(
+        {
+            "eventType": "CANARY_EVENT_TYPE",
+            "eventState": "active",
+        }
+    ).encode()
+    xml_cid_canary = (
+        b"<EventNotificationAlert>"
+        b"<eventType>cidEvent</eventType><eventState>inactive</eventState>"
+        b'<cidEvent CANARY_ATTR_NAME="CANARY_ATTR_VAL">'
+        b"<type>CANARY_CID_TYPE</type>"
+        b"<code>CANARY_CODE_9876</code>"
+        b"<zone>CANARY_ZONE_FRONT_DOOR</zone>"
+        b"<system>CANARY_SYS_MAIN</system>"
+        b"<trigger>CANARY_TRIGGER_TS</trigger>"
+        b"<upload>CANARY_UPLOAD_TS</upload>"
+        b"<CANARY_FIELD_NAME>CANARY_FIELD_VAL</CANARY_FIELD_NAME>"
+        b"</cidEvent>"
+        b"</EventNotificationAlert>"
+    )
+
+    counts = _fresh_counts()
+    events: list[tuple[str, frozenset[str]]] = []
+    parser = MultipartStreamParser(
+        "b",
+        counts,
+        on_message=lambda key, flags: events.append((key, flags)),
+    )
+    raw = _stream(
+        [
+            _part(json_cid_canary, boundary="b", content_type="application/json"),
+            _part(json_other_canary, boundary="b", content_type="application/json"),
+            _part(xml_cid_canary, boundary="b", content_type="application/xml"),
+        ],
+        boundary="b",
+    )
+    parser.feed(raw)
+    parser.finish()
+
+    assert events == [
+        (
+            "cid_active_other",
+            frozenset({"container", "uppercase", "type", "code", "zone", "system", "trigger", "upload"}),
+        ),
+        ("other_messages", frozenset()),
+        (
+            "cid_inactive",
+            frozenset({"container", "lowercase", "type", "code", "zone", "system", "trigger", "upload"}),
+        ),
+    ]
+    serialized = repr((counts, events))
+    for canary in canaries:
+        assert canary not in serialized
+    assert len(parser._buf) == 0
+    assert len(parser._part_body) == 0
+    assert parser._part_media == ""

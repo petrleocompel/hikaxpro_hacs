@@ -61,6 +61,12 @@
     },
     "entity": {
         "button": {
+            "stream_probe_extended": {
+                "name": "Ereignisse 15 Minuten lang empfangen"
+            },
+            "stream_probe_stop": {
+                "name": "Ereignisstream-Test beenden"
+            },
             "stream_probe": {
                 "name": "Ereignisstream testen"
             }
@@ -70,6 +76,7 @@
                 "name": "Ereignisstream-Test",
                 "state": {
                     "idle": "Inaktiv",
+                    "stopped": "Manuell beendet",
                     "running": "Empfang läuft",
                     "complete": "Stream beendet",
                     "time_limit": "Beobachtungszeit abgelaufen",

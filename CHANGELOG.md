@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.0.0-alpha.9
+- **feat** — Add an optional [15-minute event stream test](docs/ALPHA_9.md) and a local stop button. The original two-minute test remains available.
+- **feat** — Report anonymous CID field presence, message intervals and alarm indications seen during regular polling. The sensor updates on the first observation of each message category.
+
 ## v4.0.0-alpha.8
 - **feat** — Start a [short HTTP event stream test](docs/ALPHA_8.md) manually from a panel device. Inspect anonymous message counts in HA or download the entry diagnostics. The test stops automatically and leaves the alarm state and polling interval unchanged.
 

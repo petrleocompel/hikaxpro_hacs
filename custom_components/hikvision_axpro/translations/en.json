@@ -61,6 +61,12 @@
     },
     "entity": {
         "button": {
+            "stream_probe_extended": {
+                "name": "Listen for events for 15 minutes"
+            },
+            "stream_probe_stop": {
+                "name": "Stop event stream test"
+            },
             "stream_probe": {
                 "name": "Start event stream test"
             }
@@ -70,6 +76,7 @@
                 "name": "Event stream test",
                 "state": {
                     "idle": "Idle",
+                    "stopped": "Stopped manually",
                     "running": "Listening",
                     "complete": "Stream ended",
                     "time_limit": "Observation time reached",

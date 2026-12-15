@@ -140,11 +140,12 @@ five- and six-read paths, error categories and matched changes.
 
 ### Optional event stream test
 
-On one panel device, press **Start event stream test** under Diagnostics.
-Watch **Event stream test** for up to two minutes, then inspect its attributes
-or download the entry diagnostics. No stream opens on startup. A quiet
-sample cannot establish which events a panel supports. See the [test
-instructions](docs/ALPHA_8.md) for limits and interpretation.
+In the panel's Diagnostics section, choose **Start event stream test**
+(two minutes) or **Listen for events for 15 minutes**. Only one panel
+can listen at a time. **Stop event stream test** closes the local connection
+and keeps the results. Watch **Event stream test** and download the entry
+diagnostics before reloading or starting another test. No stream opens
+automatically. See [the field test guide](docs/ALPHA_9.md).
 
 ## FAQ
 

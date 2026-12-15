@@ -760,3 +760,17 @@ def test_unrecognized_framing_at_eof_is_not_a_completed_sample():
         assert asyncio.run(observe_stream(_StrictClient(), counts)) == "invalid"
     assert not any(counts.values())
     assert response.closed and len(factory.get_calls) == 1
+
+
+def test_extended_observation_is_explicit_and_never_reconnects():
+    assert stream_probe.MAX_DURATION_SECONDS == 120
+    assert stream_probe.EXTENDED_DURATION_SECONDS == 900
+    assert stream_probe.EXTENDED_MAX_PARTS == 1024
+    body = _multipart_msg(b'{"eventType":"cidEvent","eventState":"inactive"}')
+    response = _FakeResponse(chunks=[body * 64] * 17)
+    factory = _FakeSessionFactory(_FakeRequestCM(response))
+    counts = _fresh_counts()
+    with patch.object(aiohttp, "ClientSession", side_effect=factory):
+        status = asyncio.run(observe_stream(_StrictClient(), counts, extended=True))
+    assert status == "part_limit" and counts["cid_inactive"] == 1024
+    assert len(factory.get_calls) == 1 and response.closed

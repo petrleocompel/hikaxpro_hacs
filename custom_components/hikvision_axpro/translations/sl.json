@@ -61,6 +61,12 @@
     },
     "entity": {
         "button": {
+            "stream_probe_extended": {
+                "name": "Poslušaj dogodke 15 minut"
+            },
+            "stream_probe_stop": {
+                "name": "Ustavi preizkus sprejema dogodkov"
+            },
             "stream_probe": {
                 "name": "Začni preizkus sprejema dogodkov"
             }
@@ -70,6 +76,7 @@
                 "name": "Preizkus sprejema dogodkov",
                 "state": {
                     "idle": "Neaktivno",
+                    "stopped": "Ročno ustavljeno",
                     "running": "Poslušanje",
                     "complete": "Prenos končan",
                     "time_limit": "Čas opazovanja je potekel",

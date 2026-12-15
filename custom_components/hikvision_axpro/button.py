@@ -34,7 +34,8 @@ async def async_setup_entry(
         entities.append(HikOneKeyAlarmButton(coordinator, entry.entry_id))
         entities.append(HikOneKeyAlarmClearButton(coordinator, entry.entry_id))
     if observation := hass.data[DOMAIN][entry.entry_id].get(DATA_STREAM):
-        entities.append(HikStreamProbeButton(coordinator, entry.entry_id, observation))
+        for action in ("start", "extended", "stop"):
+            entities.append(HikStreamProbeButton(coordinator, entry.entry_id, observation, action))
     _LOGGER.debug("Setting up %s buttons", len(entities))
     async_add_entities(entities, False)
 
@@ -108,22 +109,35 @@ class HikOneKeyAlarmClearButton(CoordinatorEntity, ButtonEntity):
 
 
 class HikStreamProbeButton(CoordinatorEntity, ButtonEntity):
-    """Start an explicitly requested event sample without a panel command."""
+    """Start or stop a local observation without sending panel commands."""
 
     _attr_has_entity_name = True
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _attr_translation_key = "stream_probe"
     _attr_icon = "mdi:access-point-network"
 
     def __init__(
         self, coordinator: HikAxProDataUpdateCoordinator, entry_id: str,
-        observation: StreamObservation,
+        observation: StreamObservation, action: str = "start",
     ) -> None:
         super().__init__(coordinator)
         self._observation = observation
-        self._attr_unique_id = f"{entry_id}-stream-probe-start"
-        self.entity_id = build_entity_id(BUTTON_DOMAIN, coordinator.device_name, "stream_probe_start")
+        self._action = action
+        self._attr_translation_key = "stream_probe" if action == "start" else f"stream_probe_{action}"
+        if action == "stop":
+            self._attr_icon = "mdi:stop-circle-outline"
+        self._attr_unique_id = f"{entry_id}-stream-probe-{action}"
+        self.entity_id = build_entity_id(
+            BUTTON_DOMAIN, coordinator.device_name, f"stream_probe_{action}"
+        )
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, str(coordinator.mac))})
 
+    @property
+    def available(self) -> bool:
+        # A local stop must work even when a regular status read failed.
+        return self._action == "stop" or super().available
+
     async def async_press(self) -> None:
-        self._observation.start()
+        if self._action == "stop":
+            await self._observation.stop()
+        else:
+            self._observation.start(extended=self._action == "extended")

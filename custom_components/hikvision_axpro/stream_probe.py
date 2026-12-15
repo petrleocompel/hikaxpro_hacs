@@ -9,7 +9,7 @@ storage, no decompression, no re-authentication, and no raw input retention.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping, MutableMapping
+from collections.abc import Callable, Mapping, MutableMapping
 import ipaddress
 import re
 from typing import Any, Final
@@ -28,6 +28,8 @@ __all__ = (
     "ALERT_STREAM_PATH",
     "CONNECT_TIMEOUT_SECONDS",
     "COUNT_KEYS",
+    "EXTENDED_DURATION_SECONDS",
+    "EXTENDED_MAX_PARTS",
     "IDLE_READ_TIMEOUT_SECONDS",
     "MAX_BYTES",
     "MAX_DURATION_SECONDS",
@@ -39,6 +41,8 @@ __all__ = (
 ALERT_STREAM_PATH: Final[str] = "/ISAPI/Event/notification/alertStream"
 
 MAX_DURATION_SECONDS: float = 120.0
+EXTENDED_DURATION_SECONDS: int = 15 * 60
+EXTENDED_MAX_PARTS: int = 1024
 MAX_BYTES: int = 8 * 1024 * 1024
 CONNECT_TIMEOUT_SECONDS: float = 10.0
 IDLE_READ_TIMEOUT_SECONDS: float = 30.0
@@ -228,16 +232,22 @@ def _validate_client_request(
     return url, headers
 
 
-async def observe_stream(client: Any, counts: dict[str, int]) -> str:
+async def observe_stream(
+    client: Any,
+    counts: dict[str, int],
+    *,
+    extended: bool = False,
+    on_message: Callable[[str, frozenset[str]], None] | None = None,
+) -> str:
     """Perform one bounded, isolated alertStream observation and update counts."""
     validated = _validate_client_request(client, counts)
     if isinstance(validated, str):
         return validated
     url, headers = validated
 
-    max_duration = MAX_DURATION_SECONDS
+    max_duration = EXTENDED_DURATION_SECONDS if extended else MAX_DURATION_SECONDS
     max_bytes = MAX_BYTES
-    max_parts = MAX_PARTS
+    max_parts = EXTENDED_MAX_PARTS if extended else MAX_PARTS
     connect_timeout = CONNECT_TIMEOUT_SECONDS
     idle_timeout = IDLE_READ_TIMEOUT_SECONDS
 
@@ -316,6 +326,7 @@ async def observe_stream(client: Any, counts: dict[str, int]) -> str:
                         boundary,
                         counts,
                         max_parts=max_parts,
+                        on_message=on_message,
                     )
                     bytes_read = 0
 

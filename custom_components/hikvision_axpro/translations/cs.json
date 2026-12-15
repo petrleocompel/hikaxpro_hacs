@@ -61,6 +61,12 @@
     },
     "entity": {
         "button": {
+            "stream_probe_extended": {
+                "name": "Spustit poslech událostí na 15 minut"
+            },
+            "stream_probe_stop": {
+                "name": "Ukončit poslech událostí"
+            },
             "stream_probe": {
                 "name": "Spustit test příjmu událostí"
             }
@@ -70,6 +76,7 @@
                 "name": "Test příjmu událostí",
                 "state": {
                     "idle": "Neaktivní",
+                    "stopped": "Ručně ukončeno",
                     "running": "Probíhá poslech",
                     "complete": "Přenos ukončen",
                     "time_limit": "Doba poslechu uplynula",

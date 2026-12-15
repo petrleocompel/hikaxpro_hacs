@@ -61,6 +61,12 @@
     },
     "entity": {
         "button": {
+            "stream_probe_extended": {
+                "name": "Écouter les événements pendant 15 minutes"
+            },
+            "stream_probe_stop": {
+                "name": "Arrêter le test de réception des événements"
+            },
             "stream_probe": {
                 "name": "Tester la réception des événements"
             }
@@ -70,6 +76,7 @@
                 "name": "Test de réception des événements",
                 "state": {
                     "idle": "Inactif",
+                    "stopped": "Arrêté manuellement",
                     "running": "Écoute en cours",
                     "complete": "Flux terminé",
                     "time_limit": "Durée d’observation écoulée",

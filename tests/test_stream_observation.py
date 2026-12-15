@@ -32,13 +32,15 @@ async def _exercise(folder):
     clients = {panel.host: panel for panel in panels}
     platforms = {}
     buttons = {}
+    extended = {}
+    stops = {}
     started = asyncio.Event()
     release = asyncio.Event()
     closed = asyncio.Event()
     clock = [1000.0]
     counter = stream_observation.COUNT_KEYS[0]
 
-    async def observe(client, counts):
+    async def observe(client, counts, *, extended, on_message):
         assert client is panels[0]
         started.set()
         try:
@@ -62,7 +64,12 @@ async def _exercise(folder):
             assert await platform.async_setup_entry(entry)
             if domain == "button":
                 # Both test panels lack one-key alarm capabilities.
-                buttons[entry.entry_id], = platform.entities.values()
+                registered = {item.unique_id: item for item in platform.entities.values()}
+                key = entry.entry_id
+                assert len(registered) == 3
+                buttons[key] = registered[f"{key}-stream-probe-start"]
+                extended[key] = registered[f"{key}-stream-probe-extended"]
+                stops[key] = registered[f"{key}-stream-probe-stop"]
 
     async def unload(entry, _platforms):
         for platform in platforms.pop(entry.entry_id):
@@ -109,6 +116,7 @@ async def _exercise(folder):
             await asyncio.wait_for(started.wait(), 2)
             assert state(second).state == "idle"
             current = (await report(first))["event_stream"]
+            assert current["limit_seconds"] == 120
             assert current["counts"][counter] == 2 and "secret-payload" not in json.dumps(current)
             current["counts"].clear()
             assert (await report(first))["event_stream"]["counts"][counter] == 2
@@ -169,7 +177,8 @@ async def _exercise(folder):
             panels[0].user_level = 1
             body = _multipart_msg(
                 b'{"eventType":"cidEvent","eventState":"active",'
-                b'"CIDEvent":{"type":"zoneAlarmTamper","zone":42,"name":"secret-payload"}}'
+                b'"CIDEvent":{"type":"zoneAlarmTamper","zone":42,"code":1103,"system":0,'
+                b'"name":"secret-payload"}}'
             ) + b"--MIME_boundary--\r\n"
             response = _FakeResponse(chunks=[body[:6], body[6:]])
             sample = hass.data[DOMAIN][first.entry_id][DATA_STREAM]
@@ -184,9 +193,76 @@ async def _exercise(folder):
             assert state(first).attributes["cid_zone_alarm_tamper"] == 1
             result = (await report(first))["event_stream"]
             assert result["counts"]["cid_zone_alarm_tamper"] == 1
+            assert result["cid_fields"]["active"]["zone"] == 1
+            assert result["cid_fields"]["active"]["zone_alarm_tamper"] == 1
             assert "secret-payload" not in json.dumps(result) + str(state(first))
             assert panels[0].calls == before
             assert state(second).state == "connection_error"
+
+            # A long test handles a quiet interval and a single active message.
+            # Only the manual stop for this particular entry can interrupt it.
+            clock[0] += 300
+            coordinator = hass.data[DOMAIN][first.entry_id][DATA_COORDINATOR]
+            started.clear()
+            release.clear()
+
+            async def block():
+                started.set()
+                await release.wait()
+
+            inactive = _multipart_msg(b'{"eventType":"cidEvent","eventState":"inactive"}')
+            long_response = _FakeResponse(chunks=[inactive, body.split(b"--MIME_boundary--")[0], block])
+            with patch.object(
+                stream_probe.aiohttp.ClientSession, "get", return_value=_FakeRequestCM(long_response)
+            ) as request:
+                await extended[first.entry_id].async_press()
+                await asyncio.wait_for(started.wait(), 2)
+                assert state(first).state == "running"
+                assert state(first).attributes["cid_zone_alarm_tamper"] == 1
+                assert state(first).attributes["cid_inactive"] == 1
+                assert (await report(first))["event_stream"]["limit_seconds"] == 900
+                await stops[second.entry_id].async_press()
+                assert not long_response.closed
+                # One ordinary scheduled sample can corroborate an event.
+                clock[0] += 10
+                panels[0].areas = [{"SubSys": {"id": 1, "alarm": True, "arming": "away"}}]
+                panels[0].zones = [{"Zone": {"id": 0, "alarm": True, "status": "trigger"}}]
+                await coordinator.async_refresh()
+                before += ["areas", "zone_status", "exDevStatus", "host", "acPowerStatus", "batteries"]
+                assert panels[0].calls == before
+                clock[0] += 1
+                coordinator.last_update_success = False
+                coordinator.async_update_listeners()
+                assert stops[first.entry_id].available
+                await stops[first.entry_id].async_press()
+                assert long_response.closed
+                request.assert_called_once()
+            assert state(first).state == "stopped"
+            frozen = (await report(first))["event_stream"]
+            assert frozen["elapsed_ms"] == 11000
+            assert frozen["poll_samples"]["successes"] == 1
+            assert frozen["poll_samples"]["failures"] == 1
+            assert frozen["poll_samples"]["signals"] == {
+                key: {"count": 1, "first_ms": 10000, "last_ms": 10000}
+                for key in ("zone_alarm", "zone_trigger", "area_alarm")
+            }
+            assert frozen["cid_fields"]["inactive"] == {"no_container": 1}
+            assert frozen["counts"]["cid_zone_alarm_tamper"] == 1
+            assert frozen["sample_1103"]["active"]["count"] == 1
+            assert "secret-payload" not in json.dumps(frozen)
+            clock[0] += 300
+            coordinator.last_update_success = True
+            coordinator.async_update_listeners()
+            await stops[first.entry_id].async_press()
+            assert (await report(first))["event_stream"] == frozen
+            assert panels[0].calls == before
+            # Pressing Stop before the background task gets CPU must also work.
+            reads = read.await_count
+            await extended[first.entry_id].async_press()
+            await stops[first.entry_id].async_press()
+            assert read.await_count == reads
+            assert state(first).state == "stopped"
+            assert not any((await report(first))["event_stream"]["counts"].values())
             for entry in entries:
                 assert await integration.async_unload_entry(hass, entry)
                 await entry._async_process_on_unload(hass)

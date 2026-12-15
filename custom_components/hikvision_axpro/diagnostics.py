@@ -24,9 +24,7 @@ async def async_get_config_entry_diagnostics(
         return report
     observation = data.get(DATA_STREAM)
     if observation is not None and observation.status != "idle":
-        report["event_stream"] = {
-            "status": observation.status, "counts": observation.counts(),
-        }
+        report["event_stream"] = observation.report()
     report["last_update_success"] = coordinator.last_update_success
     report["poll_statistics"] = coordinator.poll_statistics.snapshot()
     if not coordinator.last_update_success:
