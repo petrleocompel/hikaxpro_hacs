@@ -8,6 +8,16 @@ When starting work here, also read `hikaxpro` `AGENTS.md` if that repo is availa
 
 - `feat: …`, `fix: …`, `docs: …`, `chore: …` — same conventional style as the library.
 
+### Agent attribution
+
+Every commit containing agent work must end with one Git trailer per contributing agent, including the agent writing the commit when it contributed changes. The committing agent is responsible for preserving delegated contributions when combining or squashing work.
+
+```text
+Co-authored-by: Agent name <agent-email>
+```
+
+Use the actual agent and model from the task metadata and a verified or established repository identity. If the provider has no known address, use a clearly non-deliverable alias under `agents.invalid`. Keep the human Git author unchanged. Exclude review-only runs, failed runs without retained changes, and duplicate trailers. Verify trailers with `git log -1 --format='%(trailers:key=Co-authored-by)'` before handoff.
+
 ## Changelog
 
 Update root `CHANGELOG.md` for every released integration version:
