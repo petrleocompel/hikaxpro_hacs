@@ -16,7 +16,15 @@ Every commit containing agent work must end with one Git trailer per contributin
 Co-authored-by: Agent name <agent-email>
 ```
 
-Use the actual agent and model from the task metadata and a verified or established repository identity. If the provider has no known address, use a clearly non-deliverable alias under `agents.invalid`. Keep the human Git author unchanged. Exclude review-only runs, failed runs without retained changes, and duplicate trailers. Verify trailers with `git log -1 --format='%(trailers:key=Co-authored-by)'` before handoff.
+For all Antigravity contributions, including delegated work, use this exact trailer regardless of the model.
+
+```text
+Co-authored-by: Google Antigravity <noreply@google.com>
+```
+
+For other agents, use the actual agent and model from the task metadata and a verified or established repository identity. If the provider has no known address, use a clearly non-deliverable alias under `agents.invalid`.
+
+Keep the human Git author unchanged. Exclude review-only runs, failed runs without retained changes, and duplicate trailers. Verify trailers with `git log -1 --format='%(trailers:key=Co-authored-by)'` before handoff.
 
 ## Changelog
 
