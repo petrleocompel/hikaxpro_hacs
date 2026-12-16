@@ -135,6 +135,34 @@
                         }
                     }
                 }
+            },
+            "arming_summary": {
+                "name": "Résumé des armements et désarmements",
+                "state_attributes": {
+                    "event_type": {
+                        "state": {
+                            "arm": "Armement",
+                            "disarm": "Désarmement"
+                        }
+                    },
+                    "area_ids": {
+                        "name": "Identifiants des secteurs"
+                    },
+                    "area_count": {
+                        "name": "Nombre de secteurs"
+                    },
+                    "arming_mode": {
+                        "name": "Mode",
+                        "state": {
+                            "away": "Total",
+                            "stay": "Partiel",
+                            "automatic": "Automatique"
+                        }
+                    },
+                    "sequence": {
+                        "name": "Séquence"
+                    }
+                }
             }
         },
         "button": {

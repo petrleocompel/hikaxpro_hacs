@@ -169,3 +169,14 @@ def test_alarm_only_entities_have_complete_labels(entity):
     }
     for source in (STRINGS, EN):
         assert {k.removeprefix(prefix) for k in source if k.startswith(prefix)} == expected
+
+
+@pytest.mark.parametrize("path", [COMPONENT / "strings.json", *ALL_LANGUAGES], ids=lambda p: p.name)
+def test_arming_summary_labels_follow_individual_area_events(path):
+    events = _load(path)["entity"]["event"]
+    panel = events["panel_event"]["state_attributes"]
+    summary = events["arming_summary"]["state_attributes"]
+    assert summary["event_type"]["state"] == panel["direction"]["state"]
+    assert summary["arming_mode"] == panel["arming_mode"]
+    assert summary["sequence"] == panel["sequence"]
+    assert summary["area_count"]["name"] != summary["area_ids"]["name"]

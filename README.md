@@ -159,6 +159,11 @@ on the panel and **Alarm or tamper** on the matching zone keep its receipt
 time even after disarming. Choose one of these entities for an automation.
 See [zone event history and an example notification](docs/ALPHA_12.md).
 
+For one notification per group of area reports, use **Arming and disarming
+summary** on the panel. It groups matching reports until a 1.5-second pause
+or a 10-second limit. Timing can merge or split actions. See the [grouping
+rules and local notification example](docs/ALPHA_13.md).
+
 ### Optional event stream test
 
 With live events off, the manual tests remain available.

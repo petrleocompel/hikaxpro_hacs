@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.0.0-alpha.13
+- **feat** — Add an [arming and disarming summary](docs/ALPHA_13.md) per live panel for grouped area notifications. Keep individual reports and alarm events immediate.
+- **docs** — Explain timing limits and include a tested local notification example.
+
 ## v4.0.0-alpha.12
 - **feat** — Keep the [last alarm or tamper report](docs/ALPHA_12.md) on the panel and matching zone when live events are enabled. Disarming preserves the report.
 - **docs** — Add a local notification example and explain how unresolved zones appear in Home Assistant.

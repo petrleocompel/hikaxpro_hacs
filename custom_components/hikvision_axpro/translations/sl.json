@@ -135,6 +135,34 @@
                         }
                     }
                 }
+            },
+            "arming_summary": {
+                "name": "Povzetek vklopov in izklopov varovanja",
+                "state_attributes": {
+                    "event_type": {
+                        "state": {
+                            "arm": "Vklop varovanja",
+                            "disarm": "Izklop varovanja"
+                        }
+                    },
+                    "area_ids": {
+                        "name": "Identifikatorji območij"
+                    },
+                    "area_count": {
+                        "name": "Število območij"
+                    },
+                    "arming_mode": {
+                        "name": "Način",
+                        "state": {
+                            "away": "Odsotnost",
+                            "stay": "Doma",
+                            "automatic": "Samodejno"
+                        }
+                    },
+                    "sequence": {
+                        "name": "Zaporedje"
+                    }
+                }
             }
         },
         "button": {

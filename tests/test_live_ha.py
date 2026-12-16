@@ -11,9 +11,10 @@ import pytest
 import yaml
 from homeassistant import loader
 from homeassistant.components.automation.config import PLATFORM_SCHEMA
-from homeassistant.core import HomeAssistant, State
+from homeassistant.core import HomeAssistant, State, callback
 from homeassistant.helpers import restore_state
 from homeassistant.helpers.entity_platform import EntityPlatform
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.template import Template
 
 from custom_components import hikvision_axpro as integration
@@ -38,9 +39,20 @@ def test_live_option_defaults_off_for_existing_and_new_entries():
     assert enabled({ENABLE_LIVE_EVENTS: False})[ENABLE_LIVE_EVENTS] is False
 
 
-def test_live_notification_example(tmp_path):
+@pytest.mark.parametrize(
+    ("guide_name", "attrs", "expected_text"),
+    [
+        ("ALPHA_12.md", {"event_type": "zone_alarm_tamper", "zone_id": 0, "area_id": 1},
+         "zone 0, area 1."),
+        ("ALPHA_13.md", {"event_type": "arm", "area_ids": [0, 3], "area_count": 2},
+         "Arming reported for 2 areas (0, 3)."),
+        ("ALPHA_13.md", {"event_type": "disarm", "area_ids": [1], "area_count": 1},
+         "Disarming reported for 1 area (1)."),
+    ],
+)
+def test_live_notification_example(tmp_path, guide_name, attrs, expected_text):
     """Validate the actual example and render its templates without sending anything."""
-    guide = Path(__file__).resolve().parents[1] / "docs" / "ALPHA_12.md"
+    guide = Path(__file__).resolve().parents[1] / "docs" / guide_name
     example = yaml.safe_load(guide.read_text().split("```yaml", 1)[1].split("```", 1)[0])
 
     async def exercise():
@@ -52,11 +64,10 @@ def test_live_notification_example(tmp_path):
             condition = Template(example["conditions"][0]["value_template"], hass)
             message = Template(example["actions"][0]["data"]["message"], hass)
             stamp = "2026-01-01T10:00:00.001+00:00"
-            attrs = {"event_type": "zone_alarm_tamper", "sequence": 1, "zone_id": 0, "area_id": 1}
-            first = State(entity_id, stamp, attrs)
+            first = State(entity_id, stamp, {**attrs, "sequence": 1})
             unknown = State(entity_id, "unknown")
             unavailable = State(entity_id, "unavailable")
-            renamed = State(entity_id, stamp, {**attrs, "friendly_name": "A new label"})
+            renamed = State(entity_id, stamp, {**first.attributes, "friendly_name": "A new label"})
             same_ms = State(entity_id, stamp, {**attrs, "sequence": 2})
             for before, after, expected in (
                 (None, first, False), (unavailable, first, False),
@@ -67,7 +78,7 @@ def test_live_notification_example(tmp_path):
                 variables = {"trigger": {"from_state": before, "to_state": after}}
                 assert condition.async_render(variables) is expected
                 if expected:
-                    assert "zone 0, area 1." in message.async_render(variables)
+                    assert expected_text in message.async_render(variables)
         finally:
             await hass.async_stop(force=True)
 
@@ -173,6 +184,7 @@ async def _exercise(folder):
             get.assert_not_called()
             assert state(second, "sensor", "stream-probe-status").state == "idle"
             assert state(second, "event", "panel-event") is None
+            assert state(second, "event", "arming-summary") is None
             assert state(second, "event", "last-zone-alarm") is None
             assert state(second, "event", "zone-alarm-event-1") is None
             assert await integration.async_setup_entry(hass, first)
@@ -427,6 +439,16 @@ async def _short_alarm(folder):
         return _multipart_msg(json.dumps(frame).encode()) * 2
 
     ready, release = asyncio.Event(), asyncio.Event()
+    summarized = asyncio.Event()
+    summaries = []
+
+    @callback
+    def collect_summary(change):
+        state = change.data["new_state"]
+        if state is not None and state.attributes.get("event_type") in ("arm", "disarm"):
+            summaries.append(state)
+            if state.attributes["event_type"] == "disarm":
+                summarized.set()
 
     async def pause():
         ready.set()
@@ -447,8 +469,21 @@ async def _short_alarm(folder):
         ):
             assert await integration.async_setup_entry(hass, entry)
             data = hass.data[DOMAIN][entry.entry_id]
+            summary_id = current("arming-summary").entity_id
+            entry.async_on_unload(async_track_state_change_event(hass, [summary_id], collect_summary))
             before = panel.calls.copy()
             await asyncio.wait_for(ready.wait(), 3)
+            # The first disarm closes the arm group. No more bytes arrive
+            # after the final disarm, so its group must close on the timer.
+            await asyncio.wait_for(summarized.wait(), 4)
+            assert [s.attributes["event_type"] for s in summaries] == ["arm", "disarm"]
+            assert [s.attributes["sequence"] for s in summaries] == [1, 2]
+            assert summaries[0].attributes["arming_mode"] == "away"
+            assert "arming_mode" not in summaries[1].attributes
+            for summary in summaries:
+                assert summary.attributes["area_ids"] == list(areas)
+                assert summary.attributes["area_count"] == 17
+                assert not {"area_id", "zone_id", "code", "name"} & summary.attributes.keys()
             assert panel.calls == before
             get.assert_called_once()
             assert data[DATA_COORDINATOR].state == "disarmed"
@@ -476,6 +511,7 @@ async def _short_alarm(folder):
             zone = devices.async_get_device(identifiers={(DOMAIN, f"{entry.entry_id}-5")})
             assert zone.via_device_id == hub_id
             assert registry.async_get(hub.entity_id).device_id == hub_id
+            assert registry.async_get(summary_id).device_id == hub_id
             assert registry.async_get(detector.entity_id).device_id == zone.id
             await data[DATA_COORDINATOR].async_refresh()
             assert data[DATA_COORDINATOR].state == "disarmed"
@@ -495,6 +531,11 @@ async def _short_alarm(folder):
             assert get.call_count == 2
             restored = hass.data[DOMAIN][entry.entry_id][DATA_LIVE]
             assert restored.snapshot()["events"] == 0
+            last_summary = current("arming-summary")
+            assert last_summary.entity_id == summary_id
+            assert last_summary.state == summaries[-1].state
+            assert last_summary.attributes["area_ids"] == list(areas)
+            assert last_summary.attributes["event_type"] == "disarm"
             for suffix, previous in (("last-zone-alarm", hub), ("zone-alarm-event-5", detector)):
                 latest = current(suffix)
                 assert latest.entity_id == previous.entity_id

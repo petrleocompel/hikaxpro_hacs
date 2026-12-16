@@ -135,6 +135,34 @@
                         }
                     }
                 }
+            },
+            "arming_summary": {
+                "name": "Souhrn zajištění a odjištění",
+                "state_attributes": {
+                    "event_type": {
+                        "state": {
+                            "arm": "Zajištění",
+                            "disarm": "Odjištění"
+                        }
+                    },
+                    "area_ids": {
+                        "name": "Čísla oblastí"
+                    },
+                    "area_count": {
+                        "name": "Počet oblastí"
+                    },
+                    "arming_mode": {
+                        "name": "Režim",
+                        "state": {
+                            "away": "Mimo domov",
+                            "stay": "Doma",
+                            "automatic": "Automaticky"
+                        }
+                    },
+                    "sequence": {
+                        "name": "Pořadí události"
+                    }
+                }
             }
         },
         "button": {

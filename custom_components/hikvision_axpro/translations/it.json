@@ -135,6 +135,34 @@
                         }
                     }
                 }
+            },
+            "arming_summary": {
+                "name": "Riepilogo di inserimenti e disinserimenti",
+                "state_attributes": {
+                    "event_type": {
+                        "state": {
+                            "arm": "Inserimento",
+                            "disarm": "Disinserimento"
+                        }
+                    },
+                    "area_ids": {
+                        "name": "Identificativi delle aree"
+                    },
+                    "area_count": {
+                        "name": "Numero di aree"
+                    },
+                    "arming_mode": {
+                        "name": "Modalità",
+                        "state": {
+                            "away": "Fuori casa",
+                            "stay": "In casa",
+                            "automatic": "Automatico"
+                        }
+                    },
+                    "sequence": {
+                        "name": "Sequenza"
+                    }
+                }
             }
         },
         "button": {

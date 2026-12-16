@@ -135,6 +135,34 @@
                         }
                     }
                 }
+            },
+            "arming_summary": {
+                "name": "Resumo de ativações e desativações",
+                "state_attributes": {
+                    "event_type": {
+                        "state": {
+                            "arm": "Armar",
+                            "disarm": "Desarmar"
+                        }
+                    },
+                    "area_ids": {
+                        "name": "Identificadores das áreas"
+                    },
+                    "area_count": {
+                        "name": "Número de áreas"
+                    },
+                    "arming_mode": {
+                        "name": "Modo",
+                        "state": {
+                            "away": "Ausente",
+                            "stay": "Em casa",
+                            "automatic": "Automático"
+                        }
+                    },
+                    "sequence": {
+                        "name": "Sequência"
+                    }
+                }
             }
         },
         "button": {

@@ -133,6 +133,34 @@
               }
             }
           }
+        },
+        "arming_summary": {
+          "name": "Arming and disarming summary",
+          "state_attributes": {
+            "event_type": {
+              "state": {
+                "arm": "Arm",
+                "disarm": "Disarm"
+              }
+            },
+            "area_ids": {
+              "name": "Area IDs"
+            },
+            "area_count": {
+              "name": "Area count"
+            },
+            "arming_mode": {
+              "name": "Mode",
+              "state": {
+                "away": "Away",
+                "stay": "Stay",
+                "automatic": "Automatic"
+              }
+            },
+            "sequence": {
+              "name": "Sequence"
+            }
+          }
         }
       },
       "button": {

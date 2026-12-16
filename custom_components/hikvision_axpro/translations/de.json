@@ -135,6 +135,34 @@
                         }
                     }
                 }
+            },
+            "arming_summary": {
+                "name": "Übersicht der Scharf- und Unscharfschaltungen",
+                "state_attributes": {
+                    "event_type": {
+                        "state": {
+                            "arm": "Scharfschaltung",
+                            "disarm": "Unscharfschaltung"
+                        }
+                    },
+                    "area_ids": {
+                        "name": "Bereichs-IDs"
+                    },
+                    "area_count": {
+                        "name": "Anzahl der Bereiche"
+                    },
+                    "arming_mode": {
+                        "name": "Modus",
+                        "state": {
+                            "away": "Abwesend",
+                            "stay": "Anwesend",
+                            "automatic": "Automatisch"
+                        }
+                    },
+                    "sequence": {
+                        "name": "Ereignisnummer"
+                    }
+                }
             }
         },
         "button": {

@@ -206,6 +206,7 @@ def test_live_mode_gating_and_entity_metadata() -> None:
     assert set(by_uid) == {
         "entry-live-panel-event",
         "entry-live-last-zone-alarm",
+        "entry-live-arming-summary",
         "entry-live-zone-alarm-event-0",
         "entry-live-zone-alarm-event-3",
     }
@@ -574,7 +575,11 @@ def test_late_zone_discovery_deduplication_and_unload_cleanup() -> None:
         asyncio.run(event_platform.async_setup_entry(hass, entry, add_entities))
 
         # Initial setup with last_update_success=False adds hub entities only.
-        assert set(added) == {"entry-disc-panel-event", "entry-disc-last-zone-alarm"}
+        assert set(added) == {
+            "entry-disc-panel-event",
+            "entry-disc-last-zone-alarm",
+            "entry-disc-arming-summary",
+        }
         registry.async_get_or_create.assert_not_called()
 
         # Failed update must not discover zone 0.
