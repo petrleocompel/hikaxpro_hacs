@@ -97,6 +97,44 @@
                         }
                     }
                 }
+            },
+            "last_zone_alarm": {
+                "name": "Poslední poplach nebo sabotáž zóny",
+                "state_attributes": {
+                    "zone_id": {
+                        "name": "Číslo zóny"
+                    },
+                    "area_id": {
+                        "name": "Číslo oblasti"
+                    },
+                    "sequence": {
+                        "name": "Pořadí události"
+                    },
+                    "event_type": {
+                        "state": {
+                            "zone_alarm_tamper": "Poplach zóny nebo sabotáž"
+                        }
+                    }
+                }
+            },
+            "zone_alarm_event": {
+                "name": "Poplach nebo sabotáž",
+                "state_attributes": {
+                    "zone_id": {
+                        "name": "Číslo zóny"
+                    },
+                    "area_id": {
+                        "name": "Číslo oblasti"
+                    },
+                    "sequence": {
+                        "name": "Pořadí události"
+                    },
+                    "event_type": {
+                        "state": {
+                            "zone_alarm_tamper": "Poplach zóny nebo sabotáž"
+                        }
+                    }
+                }
             }
         },
         "button": {

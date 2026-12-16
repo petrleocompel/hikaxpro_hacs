@@ -97,6 +97,44 @@
                         }
                     }
                 }
+            },
+            "last_zone_alarm": {
+                "name": "Last zone alarm or tamper",
+                "state_attributes": {
+                    "zone_id": {
+                        "name": "Zone ID"
+                    },
+                    "area_id": {
+                        "name": "Area ID"
+                    },
+                    "sequence": {
+                        "name": "Sequence"
+                    },
+                    "event_type": {
+                        "state": {
+                            "zone_alarm_tamper": "Zone alarm or tamper"
+                        }
+                    }
+                }
+            },
+            "zone_alarm_event": {
+                "name": "Alarm or tamper",
+                "state_attributes": {
+                    "zone_id": {
+                        "name": "Zone ID"
+                    },
+                    "area_id": {
+                        "name": "Area ID"
+                    },
+                    "sequence": {
+                        "name": "Sequence"
+                    },
+                    "event_type": {
+                        "state": {
+                            "zone_alarm_tamper": "Zone alarm or tamper"
+                        }
+                    }
+                }
             }
         },
         "button": {

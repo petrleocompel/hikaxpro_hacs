@@ -1,14 +1,20 @@
-"""One real HA EventEntity and synthetic HTTP messages. No sockets or panel commands."""
+"""Real HA event entities and synthetic HTTP messages. No sockets or panel commands."""
 
 import asyncio
 from datetime import timedelta
 import json
 import logging
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+import yaml
+from homeassistant import loader
+from homeassistant.components.automation.config import PLATFORM_SCHEMA
+from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import restore_state
 from homeassistant.helpers.entity_platform import EntityPlatform
+from homeassistant.helpers.template import Template
 
 from custom_components import hikvision_axpro as integration
 from custom_components.hikvision_axpro import (
@@ -30,6 +36,42 @@ def test_live_option_defaults_off_for_existing_and_new_entries():
     enabled = config_flow._options_schema({**params, ENABLE_LIVE_EVENTS: True})
     assert enabled({})[ENABLE_LIVE_EVENTS] is True
     assert enabled({ENABLE_LIVE_EVENTS: False})[ENABLE_LIVE_EVENTS] is False
+
+
+def test_live_notification_example(tmp_path):
+    """Validate the actual example and render its templates without sending anything."""
+    guide = Path(__file__).resolve().parents[1] / "docs" / "ALPHA_12.md"
+    example = yaml.safe_load(guide.read_text().split("```yaml", 1)[1].split("```", 1)[0])
+
+    async def exercise():
+        hass = HomeAssistant(str(tmp_path))
+        loader.async_setup(hass)
+        try:
+            PLATFORM_SCHEMA(example)
+            entity_id = example["triggers"][0]["entity_id"]
+            condition = Template(example["conditions"][0]["value_template"], hass)
+            message = Template(example["actions"][0]["data"]["message"], hass)
+            stamp = "2026-01-01T10:00:00.001+00:00"
+            attrs = {"event_type": "zone_alarm_tamper", "sequence": 1, "zone_id": 0, "area_id": 1}
+            first = State(entity_id, stamp, attrs)
+            unknown = State(entity_id, "unknown")
+            unavailable = State(entity_id, "unavailable")
+            renamed = State(entity_id, stamp, {**attrs, "friendly_name": "A new label"})
+            same_ms = State(entity_id, stamp, {**attrs, "sequence": 2})
+            for before, after, expected in (
+                (None, first, False), (unavailable, first, False),
+                (first, None, False), (first, unavailable, False),
+                (first, unknown, False), (first, renamed, False),
+                (unknown, first, True), (first, same_ms, True),
+            ):
+                variables = {"trigger": {"from_state": before, "to_state": after}}
+                assert condition.async_render(variables) is expected
+                if expected:
+                    assert "zone 0, area 1." in message.async_render(variables)
+        finally:
+            await hass.async_stop(force=True)
+
+    asyncio.run(exercise())
 
 
 def test_live_event_lifecycle(tmp_path, caplog):
@@ -131,6 +173,8 @@ async def _exercise(folder):
             get.assert_not_called()
             assert state(second, "sensor", "stream-probe-status").state == "idle"
             assert state(second, "event", "panel-event") is None
+            assert state(second, "event", "last-zone-alarm") is None
+            assert state(second, "event", "zone-alarm-event-1") is None
             assert await integration.async_setup_entry(hass, first)
             data = hass.data[DOMAIN][first.entry_id]
             assert DATA_STREAM not in data
@@ -157,7 +201,18 @@ async def _exercise(folder):
                 {"area_id": 1, "direction": "disarm"},
                 {}, {},
             ]
-            assert "secret-payload" not in str(history)
+            # An unresolved event updates the hub only. It cannot inherit
+            # old IDs or overwrite the last matched alarm on the zone.
+            latest = state(first, "event", "last-zone-alarm")
+            assert latest.attributes["sequence"] == 2
+            assert latest.attributes["event_type"] == "zone_alarm_tamper"
+            assert details.isdisjoint(latest.attributes)
+            matched = state(first, "event", "zone-alarm-event-0")
+            assert matched.attributes["sequence"] == 1
+            assert matched.attributes["zone_id"] == 0
+            assert matched.attributes["area_id"] == 1
+            assert state(first, "event", "zone-alarm-event-1") is None
+            assert "secret-payload" not in str(history) + str(matched) + str(latest)
             assert all("code" not in item and "system" not in item for item in history)
             status = state(first, "sensor", "live-stream-status")
             assert status.state == "listening"
@@ -318,3 +373,137 @@ def test_stale_delivery_cannot_affect_next_connection():
         asyncio.run(live.run())
     assert live.snapshot()["events"] == 0
     assert live.snapshot()["connections"] == 1
+
+
+def test_short_alarm_between_two_polled_snapshots(tmp_path):
+    """The event must survive all 17 subsequent area disarm reports."""
+    asyncio.run(_short_alarm(tmp_path))
+
+
+async def _short_alarm(folder):
+    hass, devices, registry = await _load(folder)
+    await restore_state.async_load(hass)
+    panel = Panel(1)
+    panel._cookie = "WebSession=synthetic"
+    panel.user_level = 1
+    panel.zones = [
+        {"Zone": {"id": zone, "name": f"Detector {zone + 1}", "status": "online"}}
+        for zone in (0, 5)
+    ]
+    areas = range(1, 18)
+    panel.areas = [
+        {"SubSys": {"id": area, "alarm": False, "arming": "disarm"}}
+        for area in areas
+    ]
+    entry = _entry(panel, 1)
+    hass.config_entries._entries[entry.entry_id] = entry
+    hass.config_entries.async_update_entry(entry, data={**entry.data, ENABLE_LIVE_EVENTS: True})
+    platforms = []
+
+    async def forward(entry, _):
+        for domain, module in (("alarm_control_panel", alarm_control_panel), ("event", event)):
+            platform = EntityPlatform(
+                hass=hass, logger=logging.getLogger(__name__), domain=domain,
+                platform_name=DOMAIN, platform=module, scan_interval=timedelta(seconds=30),
+                entity_namespace=None,
+            )
+            platforms.append(platform)
+            assert await platform.async_setup_entry(entry)
+
+    async def unload(entry, _):
+        for platform in platforms:
+            await platform.async_reset()
+        platforms.clear()
+        return True
+
+    def current(suffix):
+        entity_id = registry.async_get_entity_id("event", DOMAIN, f"{entry.entry_id}-{suffix}")
+        assert entity_id is not None
+        return hass.states.get(entity_id)
+
+    def paired(kind, area, code, **fields):
+        frame = {"eventType": "cidEvent", "eventState": "active",
+                 "CIDEvent": {"type": kind, "system": area, "code": code, **fields}}
+        return _multipart_msg(json.dumps(frame).encode()) * 2
+
+    ready, release = asyncio.Event(), asyncio.Event()
+
+    async def pause():
+        ready.set()
+        await release.wait()
+
+    response = _FakeResponse(chunks=[
+        *(paired("armAndDisarm", area, 3401) for area in areas),
+        paired("zoneAlarmTamper", 1, 1103, zone=5),
+        *(paired("armAndDisarm", area, 1401) for area in areas),
+        pause,
+    ])
+    try:
+        with (
+            patch.object(integration.hikaxpro, "HikAxPro", return_value=panel),
+            patch.object(hass.config_entries, "async_forward_entry_setups", side_effect=forward),
+            patch.object(hass.config_entries, "async_unload_platforms", side_effect=unload),
+            patch.object(stream_probe.aiohttp.ClientSession, "get", return_value=_FakeRequestCM(response)) as get,
+        ):
+            assert await integration.async_setup_entry(hass, entry)
+            data = hass.data[DOMAIN][entry.entry_id]
+            before = panel.calls.copy()
+            await asyncio.wait_for(ready.wait(), 3)
+            assert panel.calls == before
+            get.assert_called_once()
+            assert data[DATA_COORDINATOR].state == "disarmed"
+            assert data[DATA_LIVE].snapshot()["events"] == 35
+            assert data[DATA_LIVE].snapshot()["duplicates"] == 35
+            assert data[DATA_LIVE].detail_counts() == {
+                "arm": 17, "disarm": 17, "zone_matched": 1,
+                "zone_unresolved": 0, "direction_unknown": 0,
+            }
+            all_events = current("panel-event")
+            assert all_events.attributes["sequence"] == 35
+            assert all_events.attributes["direction"] == "disarm"
+            assert all_events.attributes["area_id"] == 17
+            hub = current("last-zone-alarm")
+            detector = current("zone-alarm-event-5")
+            for alarm in (hub, detector):
+                assert alarm.state not in ("unknown", "unavailable")
+                assert alarm.attributes["event_type"] == "zone_alarm_tamper"
+                assert alarm.attributes["sequence"] == 1
+                assert alarm.attributes["zone_id"] == 5
+                assert alarm.attributes["area_id"] == 1
+                assert not {"direction", "arming_mode", "code", "name"} & alarm.attributes.keys()
+            assert current("zone-alarm-event-0").state == "unknown"
+            hub_id = devices.async_get_device(identifiers={(DOMAIN, panel.mac)}).id
+            zone = devices.async_get_device(identifiers={(DOMAIN, f"{entry.entry_id}-5")})
+            assert zone.via_device_id == hub_id
+            assert registry.async_get(hub.entity_id).device_id == hub_id
+            assert registry.async_get(detector.entity_id).device_id == zone.id
+            await data[DATA_COORDINATOR].async_refresh()
+            assert data[DATA_COORDINATOR].state == "disarmed"
+            assert current("zone-alarm-event-5").state == detector.state
+            assert current("last-zone-alarm").state == hub.state
+            assert await integration.async_unload_entry(hass, entry)
+            await entry._async_process_on_unload(hass)
+            assert response.closed and data[DATA_LIVE_TASK].done()
+
+            # Reload against a silent stream. Restoring the previous report
+            # must not generate a fresh timestamp or increment stream totals.
+            ready.clear()
+            quiet = _FakeResponse(chunks=[pause])
+            get.return_value = _FakeRequestCM(quiet)
+            assert await integration.async_setup_entry(hass, entry)
+            await asyncio.wait_for(ready.wait(), 3)
+            assert get.call_count == 2
+            restored = hass.data[DOMAIN][entry.entry_id][DATA_LIVE]
+            assert restored.snapshot()["events"] == 0
+            for suffix, previous in (("last-zone-alarm", hub), ("zone-alarm-event-5", detector)):
+                latest = current(suffix)
+                assert latest.entity_id == previous.entity_id
+                assert latest.state == previous.state
+                assert latest.attributes["zone_id"] == 5
+                assert latest.attributes["area_id"] == 1
+            assert await integration.async_unload_entry(hass, entry)
+            await entry._async_process_on_unload(hass)
+            assert quiet.closed
+    finally:
+        release.set()
+        await hass.async_stop(force=True)

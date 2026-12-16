@@ -158,3 +158,14 @@ def test_live_event_detail_labels_cover_all_attributes_and_values():
     }
     for source in (STRINGS, EN):
         assert {prefix + key for key in required} <= source.keys()
+
+
+@pytest.mark.parametrize("entity", ("last_zone_alarm", "zone_alarm_event"))
+def test_alarm_only_entities_have_complete_labels(entity):
+    prefix = f"entity.event.{entity}."
+    expected = {
+        "name", "state_attributes.area_id.name", "state_attributes.zone_id.name",
+        "state_attributes.sequence.name", "state_attributes.event_type.state.zone_alarm_tamper",
+    }
+    for source in (STRINGS, EN):
+        assert {k.removeprefix(prefix) for k in source if k.startswith(prefix)} == expected

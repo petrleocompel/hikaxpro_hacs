@@ -1,4 +1,4 @@
-"""Discover sensors from coordinator snapshots, scoped to one entry and platform."""
+"""Discover entities from coordinator snapshots, scoped to one entry and platform."""
 
 from __future__ import annotations
 
@@ -24,7 +24,10 @@ def track_zone_entities(
     entry: ConfigEntry,
     registry: dr.DeviceRegistry,
     async_add_entities: AddEntitiesCallback,
-    factories: Callable[[Zone, DetectorType | None], Iterable[tuple[str, type]]],
+    factories: Callable[
+        [Zone, DetectorType | None],
+        Iterable[tuple[str, Callable[[HikAxProDataUpdateCoordinator, Zone, str], object]]],
+    ],
 ) -> list:
     """Return initial entities and add each newly reported field once on refresh."""
     registered: dict[int, set[str]] = {}

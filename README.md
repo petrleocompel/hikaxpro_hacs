@@ -154,6 +154,11 @@ When available, the event also includes the matching `zone_id` and
 Use the [event attributes guide](docs/ALPHA_11.md) for examples, unknown
 values and the privacy implications of HA history.
 
+A short report can fall between status reads. **Last zone alarm or tamper**
+on the panel and **Alarm or tamper** on the matching zone keep its receipt
+time even after disarming. Choose one of these entities for an automation.
+See [zone event history and an example notification](docs/ALPHA_12.md).
+
 ### Optional event stream test
 
 With live events off, the manual tests remain available.

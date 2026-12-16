@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.0.0-alpha.12
+- **feat** — Keep the [last alarm or tamper report](docs/ALPHA_12.md) on the panel and matching zone when live events are enabled. Disarming preserves the report.
+- **docs** — Add a local notification example and explain how unresolved zones appear in Home Assistant.
+
 ## v4.0.0-alpha.11
 - **feat** — Add [zone and area IDs, arming direction and mode](docs/ALPHA_11.md) to existing live events when confirmed by the message and panel inventory. Preserve both event types.
 - **feat** — Count matched and unresolved zones and recognized actions in anonymous diagnostics after duplicate filtering.

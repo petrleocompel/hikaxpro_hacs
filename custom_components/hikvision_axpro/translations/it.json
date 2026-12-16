@@ -97,6 +97,44 @@
                         }
                     }
                 }
+            },
+            "last_zone_alarm": {
+                "name": "Ultimo allarme o manomissione di zona",
+                "state_attributes": {
+                    "zone_id": {
+                        "name": "Numero zona"
+                    },
+                    "area_id": {
+                        "name": "Numero area"
+                    },
+                    "sequence": {
+                        "name": "Sequenza"
+                    },
+                    "event_type": {
+                        "state": {
+                            "zone_alarm_tamper": "Allarme di zona o manomissione"
+                        }
+                    }
+                }
+            },
+            "zone_alarm_event": {
+                "name": "Allarme o manomissione",
+                "state_attributes": {
+                    "zone_id": {
+                        "name": "Numero zona"
+                    },
+                    "area_id": {
+                        "name": "Numero area"
+                    },
+                    "sequence": {
+                        "name": "Sequenza"
+                    },
+                    "event_type": {
+                        "state": {
+                            "zone_alarm_tamper": "Allarme di zona o manomissione"
+                        }
+                    }
+                }
             }
         },
         "button": {

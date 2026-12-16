@@ -97,6 +97,44 @@
                         }
                     }
                 }
+            },
+            "last_zone_alarm": {
+                "name": "Última alarma o sabotaje de zona",
+                "state_attributes": {
+                    "zone_id": {
+                        "name": "Número de zona"
+                    },
+                    "area_id": {
+                        "name": "Número de área"
+                    },
+                    "sequence": {
+                        "name": "Secuencia"
+                    },
+                    "event_type": {
+                        "state": {
+                            "zone_alarm_tamper": "Alarma de zona o sabotaje"
+                        }
+                    }
+                }
+            },
+            "zone_alarm_event": {
+                "name": "Alarma o sabotaje",
+                "state_attributes": {
+                    "zone_id": {
+                        "name": "Número de zona"
+                    },
+                    "area_id": {
+                        "name": "Número de área"
+                    },
+                    "sequence": {
+                        "name": "Secuencia"
+                    },
+                    "event_type": {
+                        "state": {
+                            "zone_alarm_tamper": "Alarma de zona o sabotaje"
+                        }
+                    }
+                }
             }
         },
         "button": {
