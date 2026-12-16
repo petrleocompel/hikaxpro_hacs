@@ -559,13 +559,16 @@ def test_errors_do_not_include_the_peripheral_body(caplog) -> None:
     _assert_no_secrets(caplog.text)
 
     caplog.clear()
-    axpro.json_error = loaded.coordinator.hikaxpro.errors.AuthenticationError(401, SECRET_USER)
-    try:
-        coordinator._update_data()
-    except loaded.coordinator.hikaxpro.errors.AuthenticationError:
-        pass
-    else:
-        raise AssertionError("expected AuthenticationError to propagate")
+    errors = loaded.coordinator.hikaxpro.errors
+    for failure in (errors.AuthenticationError, errors.BadCredentials, errors.LockedOut, errors.SessionExpired):
+        axpro.json_error = failure(401, SECRET_USER)
+        try:
+            coordinator._update_data()
+        except errors.AuthenticationError as exc:
+            assert exc is axpro.json_error
+        else:
+            raise AssertionError("expected the original authentication failure to propagate")
+    _assert_no_secrets(caplog.text)
 
     caplog.clear()
     axpro.json_error = None

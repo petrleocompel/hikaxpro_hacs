@@ -125,6 +125,10 @@ class _UnexpectedResponseCodeError(Exception):
         )
 
 
+class _AuthenticationError(_UnexpectedResponseCodeError):
+    pass
+
+
 def _ha_stubs() -> dict[str, types.ModuleType]:
     device_registry = _module(
         "homeassistant.helpers.device_registry", async_get=MagicMock()
@@ -266,9 +270,10 @@ def _ha_stubs() -> dict[str, types.ModuleType]:
             ),
             errors=SimpleNamespace(
                 Unreachable=type("Unreachable", (Exception,), {}),
-                AuthenticationError=type("AuthenticationError", (_UnexpectedResponseCodeError,), {}),
-                BadCredentials=type("BadCredentials", (_UnexpectedResponseCodeError,), {}),
-                LockedOut=type("LockedOut", (_UnexpectedResponseCodeError,), {}),
+                AuthenticationError=_AuthenticationError,
+                SessionExpired=type("SessionExpired", (_AuthenticationError,), {}),
+                BadCredentials=type("BadCredentials", (_AuthenticationError,), {}),
+                LockedOut=type("LockedOut", (_AuthenticationError,), {}),
                 Forbidden=type("Forbidden", (_UnexpectedResponseCodeError,), {}),
                 Unsupported=type("Unsupported", (_UnexpectedResponseCodeError,), {}),
                 UnexpectedResponseCodeError=_UnexpectedResponseCodeError,
