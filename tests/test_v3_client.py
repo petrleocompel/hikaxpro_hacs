@@ -219,3 +219,48 @@ def test_setup_preserves_typed_read_errors(tmp_path, section, status, reason):
             await hass.async_stop(force=True)
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.parametrize("status, document, expected", [
+    (400, {"statusCode": 4, "subStatusCode": "notSupport"}, False),
+    (200, {"ResponseStatus": {"statusCode": 4, "subStatusCode": "notSupport"}}, False),
+    (200, {"statusCode": 1, "statusString": "OK"}, True),
+    (200, {"statusCode": 4, "subStatusCode": "deviceBusy"}, None),
+    (403, {"subStatusCode": "lowPrivilege", "detail": "notSupport"}, errors.Forbidden),
+    (503, {"detail": "notSupport"}, errors.DeviceRejected),
+])
+def test_siren_support_uses_typed_response(tmp_path, caplog, enabled, status, document, expected):
+    async def exercise():
+        hass, _, _ = await _load(tmp_path)
+        try:
+            client = component.hikaxpro.HikAxPro("synthetic.invalid", "synthetic", "synthetic")
+            coordinator = component.HikAxProDataUpdateCoordinator(
+                hass, client, "synthetic", False, None, False, None, 30,
+            )
+            coordinator.siren_control_supported[1] = True
+            response = requests.Response()
+            response.status_code = status
+            response._content = json.dumps({**document, "errorMsg": "private-message"}).encode()
+            response._content_consumed = True
+            action = coordinator.siren_on if enabled else coordinator.siren_off
+            with patch.object(requests.Session, "send", return_value=response) as send:
+                if isinstance(expected, type):
+                    with pytest.raises(expected):
+                        await action(0)
+                else:
+                    assert await action(0) is (expected is True)
+                send.assert_called_once()
+                request = send.call_args.args[0]
+                assert request.method == "PUT"
+                assert request.url == "http://synthetic.invalid/ISAPI/SecurityCP/control/siren/0?format=json"
+                assert json.loads(request.body) == {"SirenCtrl": {"switch": "open" if enabled else "close"}}
+            observed = {1: True}
+            if isinstance(expected, bool):
+                observed[0] = expected
+            assert coordinator.siren_control_supported == observed
+        finally:
+            await hass.async_stop(force=True)
+
+    asyncio.run(exercise())
+    assert "private-message" not in caplog.text

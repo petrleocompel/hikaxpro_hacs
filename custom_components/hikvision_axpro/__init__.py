@@ -897,56 +897,43 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
             f"http://{self.host}/ISAPI/SecurityCP/control/siren/{siren_id}",
             True,
         )
-        response = self.axpro.make_request(
+        response = self.axpro.request_checked(
             endpoint,
             "PUT",
             {"SirenCtrl": {"switch": "open" if is_enabled else "close"}},
             True,
         )
         if response.status_code != 200:
-            raise hikaxpro.errors.UnexpectedResponseCodeError(
-                response.status_code,
-                "notSupport" if "notSupport" in response.text else "siren command failed",
-            )
+            raise hikaxpro.errors.UnexpectedResponseCodeError(response.status_code)
         return JSONResponseStatus.from_dict(response.json())
+
+    async def _async_set_siren(self, siren_id: int, enabled: bool) -> bool:
+        """Only an unsupported operation changes the capability to unavailable."""
+        try:
+            response = await self.hass.async_add_executor_job(
+                self._siren_call, siren_id, enabled
+            )
+        except hikaxpro.errors.Unsupported:
+            self.siren_control_supported[siren_id] = False
+            _LOGGER.warning("Siren control not supported by this panel/device")
+            return False
+        except hikaxpro.errors.DeviceRejected as err:
+            # Keep the boolean result for an ISAPI refusal inside HTTP 200.
+            if err.status_code == 200:
+                return False
+            raise
+        if response.status_code != 1:
+            return False
+        self.siren_control_supported[siren_id] = True
+        return True
 
     async def siren_on(self, siren_id: int) -> bool:
         """Turn on / open a siren by ID."""
-        try:
-            response: JSONResponseStatus = await self.hass.async_add_executor_job(
-                self._siren_call, siren_id, True
-            )
-            ok = response.status_code == 1
-            if ok:
-                self.siren_control_supported[siren_id] = True
-            return ok
-        except hikaxpro.errors.UnexpectedResponseCodeError as err:
-            if "notSupport" in str(err):
-                self.siren_control_supported[siren_id] = False
-                _LOGGER.warning(
-                    "Siren control not supported by this panel/device"
-                )
-                return False
-            raise
+        return await self._async_set_siren(siren_id, True)
 
     async def siren_off(self, siren_id: int) -> bool:
         """Turn off / close a siren by ID."""
-        try:
-            response: JSONResponseStatus = await self.hass.async_add_executor_job(
-                self._siren_call, siren_id, False
-            )
-            ok = response.status_code == 1
-            if ok:
-                self.siren_control_supported[siren_id] = True
-            return ok
-        except hikaxpro.errors.UnexpectedResponseCodeError as err:
-            if "notSupport" in str(err):
-                self.siren_control_supported[siren_id] = False
-                _LOGGER.warning(
-                    "Siren control not supported by this panel/device"
-                )
-                return False
-            raise
+        return await self._async_set_siren(siren_id, False)
 
     def _one_key_alarm_call(self, is_enabled: bool) -> JSONResponseStatus:
         """PUT /ISAPI/SecurityCP/control/oneKeyAlarm with OneKeyAlarm.switch."""
