@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from aiohikvision import Unreachable
 from requests.exceptions import ConnectionError as RequestsConnectionError
 
 
@@ -24,6 +25,7 @@ def load_setup():
             "CONF_HOST", "CONF_USERNAME", "CONF_PASSWORD", "CONF_ENABLED",
             "ATTR_CODE_FORMAT", "CONF_CODE", "USE_CODE_ARMING", "ALLOW_SUBSYSTEMS",
             "AUTO_BYPASS_ON_ARM", "CONF_SCAN_INTERVAL", "ENABLE_DEBUG_OUTPUT",
+            "USE_AIOHIKVISION",
         )
     }
     class ConfigEntryNotReady(Exception):
@@ -31,6 +33,8 @@ def load_setup():
 
     names.update(
         hikaxpro=SimpleNamespace(HikAxPro=MagicMock(), USER_LEVEL_ADMIN_OPERATOR=1),
+        aiohikvision_shim=SimpleNamespace(HikAxPro=MagicMock()),
+        Unreachable=Unreachable,
         SCAN_INTERVAL=timedelta(seconds=30), timeout=asyncio.timeout,
         contextlib=contextlib,
         ConfigEntryNotReady=ConfigEntryNotReady,
@@ -41,17 +45,22 @@ def load_setup():
 
 
 @pytest.mark.parametrize("failure_step", [0, 1])
-def test_requests_connection_error_causes_setup_retry(failure_step):
+@pytest.mark.parametrize(
+    ("use_aiohikvision", "error"), [(False, RequestsConnectionError), (True, Unreachable)]
+)
+def test_connection_error_causes_setup_retry(failure_step, use_aiohikvision, error):
     names = load_setup()
-    failure = RequestsConnectionError("network unreachable")
+    failure = error("network unreachable")
     results = ["mac", "initialized"]
     results[failure_step] = failure
     hass = SimpleNamespace(async_add_executor_job=AsyncMock(side_effect=results))
     entry = SimpleNamespace(data={key: "value" for key in (
         "CONF_HOST", "CONF_USERNAME", "CONF_PASSWORD", "CONF_ENABLED",
         "ATTR_CODE_FORMAT", "CONF_CODE", "USE_CODE_ARMING",
-    )})
+    )} | {"USE_AIOHIKVISION": use_aiohikvision})
 
     with pytest.raises(names["ConfigEntryNotReady"]) as caught:
         asyncio.run(names["async_setup_entry"](hass, entry))
     assert caught.value.__cause__ is failure
+    assert names["aiohikvision_shim"].HikAxPro.called is use_aiohikvision
+    assert names["hikaxpro"].HikAxPro.called is not use_aiohikvision

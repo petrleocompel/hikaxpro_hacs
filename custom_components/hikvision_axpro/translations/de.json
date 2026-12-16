@@ -22,6 +22,7 @@
                     "use_code_arming": "Code zum Aktivieren verwenden",
                     "allow_subsystems": "Bereiche als separate Zonen zum Aktivieren/Deaktivieren einbeziehen",
                     "auto_bypass_on_arm": "Offene Zonen vor dem Aktivieren automatisch überbrücken",
+                    "use_aiohikvision": "Bibliothek aiohikvision statt hikaxpro verwenden (experimentell)",
                     "code": "Code",
                     "scan_interval": "Scan-Intervall des Systems",
                     "debug": "Debug-Ausgabe aktivieren"
@@ -42,6 +43,7 @@
                     "use_code_arming": "Code zum Aktivieren verwenden",
                     "allow_subsystems": "Bereiche als separate Zonen zum Aktivieren/Deaktivieren einbeziehen",
                     "auto_bypass_on_arm": "Offene Zonen vor dem Aktivieren automatisch überbrücken",
+                    "use_aiohikvision": "Bibliothek aiohikvision statt hikaxpro verwenden (experimentell)",
                     "code": "Code",
                     "scan_interval": "Scan-Intervall des Systems",
                     "debug": "Debug-Ausgabe aktivieren"

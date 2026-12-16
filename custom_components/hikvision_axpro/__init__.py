@@ -6,6 +6,8 @@ import contextlib
 from datetime import timedelta
 import logging
 
+from aiohikvision import Unreachable
+from aiohikvision.shim import hikaxpro as aiohikvision_shim
 import hikaxpro
 from requests.exceptions import ConnectionError as RequestsConnectionError
 import xmltodict
@@ -41,6 +43,7 @@ from .const import (
     DATA_COORDINATOR,
     DOMAIN,
     ENABLE_DEBUG_OUTPUT,
+    USE_AIOHIKVISION,
     USE_CODE_ARMING,
 )
 from .entity_id import migrate_invalid_entity_ids
@@ -225,7 +228,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     use_code_arming = entry.data[USE_CODE_ARMING]
     use_sub_systems = entry.data.get(ALLOW_SUBSYSTEMS, False)
     auto_bypass_on_arm = entry.data.get(AUTO_BYPASS_ON_ARM, False)
-    axpro = hikaxpro.HikAxPro(
+    library = aiohikvision_shim if entry.data.get(USE_AIOHIKVISION) else hikaxpro
+    axpro = library.HikAxPro(
         host, username, password, user_level=hikaxpro.USER_LEVEL_ADMIN_OPERATOR
     )
     update_interval: float = entry.data.get(
@@ -239,7 +243,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     try:
         async with timeout(10):
             mac = await hass.async_add_executor_job(axpro.get_interface_mac_address, 1)
-    except (TimeoutError, ConnectionError, RequestsConnectionError) as ex:
+    except (TimeoutError, ConnectionError, RequestsConnectionError, Unreachable) as ex:
         raise ConfigEntryNotReady from ex
 
     coordinator = HikAxProDataUpdateCoordinator(
@@ -257,7 +261,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     try:
         async with timeout(10):
             await hass.async_add_executor_job(coordinator.init_device)
-    except (TimeoutError, ConnectionError, RequestsConnectionError) as ex:
+    except (TimeoutError, ConnectionError, RequestsConnectionError, Unreachable) as ex:
         raise ConfigEntryNotReady from ex
     hass.data.setdefault(DOMAIN, {})
     hass.data[DOMAIN][entry.entry_id] = {DATA_COORDINATOR: coordinator}
@@ -644,7 +648,7 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         try:
             async with timeout(10):
                 await self.hass.async_add_executor_job(self._update_data)
-        except ConnectionError as error:
+        except (ConnectionError, Unreachable) as error:
             raise UpdateFailed(error) from error
 
     async def async_arm_home(self, sub_id: int | None = None, with_bypass: bool = False):

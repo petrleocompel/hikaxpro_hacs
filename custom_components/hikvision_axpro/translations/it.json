@@ -22,6 +22,7 @@
                     "use_code_arming": "Usa il codice per armare",
                     "allow_subsystems": "Includi aree come zone separate per armare/disarmare",
                     "auto_bypass_on_arm": "Escludi automaticamente le zone aperte prima di armare",
+                    "use_aiohikvision": "Usa la libreria aiohikvision invece di hikaxpro (sperimentale)",
                     "code": "Codice",
                     "scan_interval": "Intervallo di scansione del sistema",
                     "debug": "Abilita l'output di debug"
@@ -42,6 +43,7 @@
                     "use_code_arming": "Usa il codice per armare",
                     "allow_subsystems": "Includi aree come zone separate per armare/disarmare",
                     "auto_bypass_on_arm": "Escludi automaticamente le zone aperte prima di armare",
+                    "use_aiohikvision": "Usa la libreria aiohikvision invece di hikaxpro (sperimentale)",
                     "code": "Codice",
                     "scan_interval": "Intervallo di scansione del sistema",
                     "debug": "Abilita l'output di debug"

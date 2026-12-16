@@ -13,6 +13,7 @@
             "scan_interval": "[%key:common::config_flow::data::scan_interval%]",
             "allow_subsystems": "Allow subsystems",
             "auto_bypass_on_arm": "Auto-bypass open zones before arming",
+            "use_aiohikvision": "Use the aiohikvision library instead of hikaxpro (experimental)",
             "debug": "Debug logging"
           }
         }
@@ -42,6 +43,7 @@
             "scan_interval": "[%key:common::config_flow::data::scan_interval%]",
             "allow_subsystems": "Allow subsystems",
             "auto_bypass_on_arm": "Auto-bypass open zones before arming",
+            "use_aiohikvision": "Use the aiohikvision library instead of hikaxpro (experimental)",
             "debug": "Debug logging"
           }
         }

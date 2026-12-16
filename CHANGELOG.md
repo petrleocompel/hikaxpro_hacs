@@ -1,5 +1,8 @@
 # Changelog
 
+## v3.5.0
+- **feat**: option to talk to the panel with `aiohikvision` instead of `hikaxpro` (experimental, off by default)
+
 ## v3.4.4
 - **fix**: accept `accessModuleType` `eightWiredZone` from DS-PM1-I8O2-WE expanders (#220)
 

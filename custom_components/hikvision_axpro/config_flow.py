@@ -4,6 +4,7 @@ from typing import Any
 
 import voluptuous as vol
 
+from aiohikvision.shim import hikaxpro as aiohikvision_shim
 import hikaxpro
 
 from homeassistant import config_entries
@@ -21,7 +22,7 @@ from homeassistant.const import (
 )
 from homeassistant.components.alarm_control_panel import SCAN_INTERVAL
 
-from .const import DOMAIN, USE_CODE_ARMING, ALLOW_SUBSYSTEMS, ENABLE_DEBUG_OUTPUT, AUTO_BYPASS_ON_ARM
+from .const import DOMAIN, USE_CODE_ARMING, ALLOW_SUBSYSTEMS, ENABLE_DEBUG_OUTPUT, AUTO_BYPASS_ON_ARM, USE_AIOHIKVISION
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -37,6 +38,7 @@ STEP_USER_DATA_SCHEMA = vol.Schema(
         vol.Required(CONF_SCAN_INTERVAL, default=SCAN_INTERVAL.total_seconds()): int,
         vol.Optional(ALLOW_SUBSYSTEMS, default=False): bool,
         vol.Optional(AUTO_BYPASS_ON_ARM, default=False): bool,
+        vol.Optional(USE_AIOHIKVISION, default=False): bool,
     }
 )
 
@@ -53,6 +55,7 @@ CONFIGURE_SCHEMA = vol.Schema(
         vol.Required(CONF_SCAN_INTERVAL, default=SCAN_INTERVAL.total_seconds()): int,
         vol.Optional(ALLOW_SUBSYSTEMS, default=False): bool,
         vol.Optional(AUTO_BYPASS_ON_ARM, default=False): bool,
+        vol.Optional(USE_AIOHIKVISION, default=False): bool,
         vol.Optional(ENABLE_DEBUG_OUTPUT, default=False): bool,
     }
 )
@@ -82,12 +85,18 @@ class AxProHub:
     """Helper class for validation and setup ops."""
 
     def __init__(
-        self, host: str, username: str, password: str, hass: HomeAssistant
+        self,
+        host: str,
+        username: str,
+        password: str,
+        hass: HomeAssistant,
+        use_aiohikvision: bool = False,
     ) -> None:
         self.host = host
         self.username = username
         self.password = password
-        self.axpro = hikaxpro.HikAxPro(host, username, password)
+        library = aiohikvision_shim if use_aiohikvision else hikaxpro
+        self.axpro = library.HikAxPro(host, username, password)
         self.hass = hass
 
     async def authenticate(self) -> bool:
@@ -116,7 +125,13 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
             raise InvalidCode
 
 
-    hub = AxProHub(data[CONF_HOST], data[CONF_USERNAME], data[CONF_PASSWORD], hass)
+    hub = AxProHub(
+        data[CONF_HOST],
+        data[CONF_USERNAME],
+        data[CONF_PASSWORD],
+        hass,
+        data.get(USE_AIOHIKVISION, False),
+    )
 
     if data.get(ENABLE_DEBUG_OUTPUT):
         try:

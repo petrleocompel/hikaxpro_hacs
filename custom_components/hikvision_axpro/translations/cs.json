@@ -22,6 +22,7 @@
                     "use_code_arming": "Použít kód pro zajištění",
                     "allow_subsystems": "Zahrnout oblasti jako samostatné zóny pro zajištění/odjištění",
                     "auto_bypass_on_arm": "Před zajištěním automaticky přemostit otevřené zóny",
+                    "use_aiohikvision": "Použít knihovnu aiohikvision místo hikaxpro (experimentální)",
                     "code": "Kód",
                     "scan_interval": "Aktualizační interval",
                     "debug": "Zapnout ladicí výstup"
@@ -42,6 +43,7 @@
                     "use_code_arming": "Použít kód pro zajištění",
                     "allow_subsystems": "Zahrnout oblasti jako samostatné zóny pro zajištění/odjištění",
                     "auto_bypass_on_arm": "Před zajištěním automaticky přemostit otevřené zóny",
+                    "use_aiohikvision": "Použít knihovnu aiohikvision místo hikaxpro (experimentální)",
                     "code": "Kód",
                     "scan_interval": "Aktualizační interval",
                     "debug": "Zapnout ladicí výstup"

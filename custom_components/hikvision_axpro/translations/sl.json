@@ -22,6 +22,7 @@
                     "use_code_arming": "Uporabi kodo za vklop",
                     "allow_subsystems": "Vključi območja kot ločene cone za vklop/izklop",
                     "auto_bypass_on_arm": "Pred vklopom samodejno premosti odprte cone",
+                    "use_aiohikvision": "Uporabi knjižnico aiohikvision namesto hikaxpro (poskusno)",
                     "code": "Koda",
                     "scan_interval": "Interval preverjanja sistema",
                     "debug": "Omogoči izpis za razhroščevanje"
@@ -42,6 +43,7 @@
                     "use_code_arming": "Uporabi kodo za vklop",
                     "allow_subsystems": "Vključi območja kot ločene cone za vklop/izklop",
                     "auto_bypass_on_arm": "Pred vklopom samodejno premosti odprte cone",
+                    "use_aiohikvision": "Uporabi knjižnico aiohikvision namesto hikaxpro (poskusno)",
                     "code": "Koda",
                     "scan_interval": "Interval preverjanja sistema",
                     "debug": "Omogoči izpis za razhroščevanje"
