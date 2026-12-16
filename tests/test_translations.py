@@ -180,3 +180,16 @@ def test_arming_summary_labels_follow_individual_area_events(path):
     assert summary["arming_mode"] == panel["arming_mode"]
     assert summary["sequence"] == panel["sequence"]
     assert summary["area_count"]["name"] != summary["area_ids"]["name"]
+
+
+@pytest.mark.parametrize("path", [COMPONENT / "strings.json", *ALL_LANGUAGES], ids=lambda p: p.name)
+def test_v3_login_and_reauth_messages(path):
+    data = _load(path)
+    for section in ("config", "options"):
+        for key in ("account_locked", "forbidden", "unsupported", "invalid_response",
+                    "device_rejected", "cannot_connect", "invalid_auth"):
+            assert data[section]["error"][key].strip()
+    step = data["config"]["step"]["reauth_confirm"]
+    assert set(step["data"]) == {"username", "password"}
+    assert step["description"].strip() and step["title"].strip()
+    assert data["config"]["abort"]["reauth_successful"].strip()

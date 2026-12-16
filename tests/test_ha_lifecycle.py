@@ -15,10 +15,14 @@ from custom_components.hikvision_axpro import (
 )
 from custom_components.hikvision_axpro.const import DATA_COORDINATOR, DOMAIN
 from tools.check_v4_registry import _load
+from .fake_panel import FakePanelBase
 
 
-class Panel:
+class Panel(FakePanelBase):
     """Only implement reads. Every operation must be accounted for."""
+
+    device_name = "private-name"
+    device_model = "private-model"
 
     def __init__(self, number):
         self.host = f"private-{number}.invalid"
@@ -30,36 +34,11 @@ class Panel:
         self.calls = []
         self.fail = False
 
-    def get_interface_mac_address(self, number):
-        assert number == 1
-        self.calls.append("interface")
-        return self.mac
-
-    def build_url(self, url, as_json):
-        return url
-
-    def make_request(self, endpoint, method, data, as_json):
-        assert method == "GET" and data is None
-        name = endpoint.rsplit("/", 1)[-1]
-        self.calls.append(name)
-        if name == "exDevStatus" and self.fail:
-            raise ConnectionError("private-error")
-        content = {
-            "deviceInfo": {},
-            "zones": {"List": []},
-            "outputs": {},
-            "capabilities": {"HostControlCap": {}},
-            "exDevStatus": {"ExDevStatus": self.peripherals},
-            "acPowerStatus": {"ACPowerStatus": {"connect": "normal"}},
-            "batteries": {"BatteryList": self.batteries},
-        }[name]
-        return SimpleNamespace(
-            status_code=200, json=lambda: content,
-            text="<DeviceInfo><deviceName>private-name</deviceName><model>private-model</model></DeviceInfo>",
-        )
-
     def peripherals_status(self):
-        return self.make_request("exDevStatus", "GET", None, True).json()
+        self.calls.append("exDevStatus")
+        if self.fail:
+            raise ConnectionError("private-error")
+        return {"ExDevStatus": self.peripherals}
 
     def subsystem_status(self):
         self.calls.append("areas")
@@ -72,6 +51,14 @@ class Panel:
     def host_status(self):
         self.calls.append("host")
         return {"HostStatus": {"faultNum": 0, "private-field": "private-user"}}
+
+    def ac_power_status(self):
+        self.calls.append("acPowerStatus")
+        return {"ACPowerStatus": {"connect": "normal"}}
+
+    def batteries_status(self):
+        self.calls.append("batteries")
+        return {"BatteryList": self.batteries}
 
 
 def _entry(panel, number):
@@ -141,9 +128,10 @@ async def _exercise(folder, caplog):
             assert len(entities[key]) == 1 and not entities[key][0].available
             initial_calls = other.calls.copy()
             assert first.calls == initial_calls == [
-                "interface", "deviceInfo", "zones", "outputs", "capabilities",
+                "login", "interface", "deviceInfo", "zones", "outputs", "capabilities",
                 "areas", "zone_status", "exDevStatus", "host", "acPowerStatus", "batteries",
             ]
+            assert first.calls.count("login") == 1
             first.calls.clear()
             first.areas = [{"SubSys": {"id": 1, "alarm": False, "arming": "arming", "name": "private-area"}}]
             await coordinator.async_refresh()

@@ -1,16 +1,30 @@
 {
     "config": {
         "abort": {
+            "reauth_successful": "Accesso riuscito.",
             "already_configured": "Il dispositivo è già configurato"
         },
         "error": {
+            "account_locked": "L'account è bloccato",
             "cannot_connect": "Impossibile connettersi",
+            "device_rejected": "Richiesta rifiutata dalla centrale",
+            "forbidden": "Autorizzazioni insufficienti",
             "invalid_auth": "Autenticazione non valida",
             "invalid_code": "Codice non valido",
             "invalid_code_format": "Formato del codice non valido. Puoi utilizzare solo TEXT o NUMBER come valore.",
-            "unknown": "Errore imprevisto"
+            "invalid_response": "Risposta non valida dalla centrale",
+            "unknown": "Errore imprevisto",
+            "unsupported": "Non supportato da questa centrale"
         },
         "step": {
+            "reauth_confirm": {
+                "title": "Accedi di nuovo",
+                "description": "Inserisci le credenziali della centrale esistente. Se l'account è bloccato, attendi lo sblocco.",
+                "data": {
+                    "username": "Nome utente",
+                    "password": "Password"
+                }
+            },
             "user": {
                 "title": "Aggiungi sistema AX Pro",
                 "data": {
@@ -51,11 +65,16 @@
             }
         },
         "error": {
+            "account_locked": "L'account è bloccato",
             "cannot_connect": "Impossibile connettersi",
+            "device_rejected": "Richiesta rifiutata dalla centrale",
+            "forbidden": "Autorizzazioni insufficienti",
             "invalid_auth": "Autenticazione non valida",
             "invalid_code": "Codice non valido",
             "invalid_code_format": "Formato del codice non valido. Puoi utilizzare solo TEXT o NUMBER come valore.",
-            "unknown": "Errore imprevisto"
+            "invalid_response": "Risposta non valida dalla centrale",
+            "unknown": "Errore imprevisto",
+            "unsupported": "Non supportato da questa centrale"
         },
         "abort": {
             "already_configured": "Il dispositivo è già configurato"

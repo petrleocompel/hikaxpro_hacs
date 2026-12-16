@@ -32,6 +32,7 @@ from custom_components.hikvision_axpro.poll_comparison import (
 )
 from custom_components.hikvision_axpro.refresh import READ_SECTIONS
 from tools.check_v4_registry import _load
+from .fake_panel import FakePanelBase, status_error
 from .test_ha_lifecycle import _entry
 
 FIVE_READS = ["areas", "zone_status", "exDevStatus", "host", "batteries"]
@@ -39,7 +40,7 @@ SIX_READS = ["areas", "zone_status", "exDevStatus", "host", "acPowerStatus", "ba
 FIVE_SECTIONS = tuple(section for section in READ_SECTIONS if section != "ac_power")
 
 
-class _HostFirstPanel:
+class _HostFirstPanel(FakePanelBase):
     """In-memory synthetic panel for host-first AC and fallback tests."""
 
     def __init__(self, number: int = 1) -> None:
@@ -63,45 +64,11 @@ class _HostFirstPanel:
         self.battery_error: Exception | None = None
         self.fail_required: Exception | None = None
 
-    def get_interface_mac_address(self, number: int) -> str:
-        assert number == 1
-        self.calls.append("interface")
-        return self.mac
-
-    def build_url(self, url: str, as_json: bool) -> str:
-        return url
-
-    def make_request(self, endpoint: str, method: str, data, as_json: bool):
-        assert method == "GET" and data is None
-        name = endpoint.rsplit("/", 1)[-1]
-        self.calls.append(name)
-        if name == "exDevStatus" and self.fail_required is not None:
-            raise self.fail_required
-        if name == "acPowerStatus":
-            if self.ac_error is not None:
-                raise self.ac_error
-            payload = deepcopy(self.ac_payload)
-            return SimpleNamespace(status_code=self.ac_status, json=lambda: payload, text="")
-        if name == "batteries":
-            if self.battery_error is not None:
-                raise self.battery_error
-            payload = deepcopy(self.battery_payload)
-            return SimpleNamespace(status_code=200, json=lambda: payload, text="")
-        content = {
-            "deviceInfo": {},
-            "zones": {"List": []},
-            "outputs": {},
-            "capabilities": {"HostControlCap": {}},
-            "exDevStatus": {"ExDevStatus": {"RemoteList": [{"Remote": {"id": 0, "charge": "normal"}}]}},
-        }[name]
-        return SimpleNamespace(
-            status_code=200,
-            json=lambda: deepcopy(content),
-            text="<DeviceInfo><deviceName>private-panel</deviceName><model>private-model</model></DeviceInfo>",
-        )
-
     def peripherals_status(self):
-        return self.make_request("exDevStatus", "GET", None, True).json()
+        self.calls.append("exDevStatus")
+        if self.fail_required is not None:
+            raise self.fail_required
+        return {"ExDevStatus": {"RemoteList": [{"Remote": {"id": 0, "charge": "normal"}}]}}
 
     def subsystem_status(self):
         self.calls.append("areas")
@@ -116,6 +83,20 @@ class _HostFirstPanel:
         if self.host_error is not None:
             raise self.host_error
         return deepcopy(self.host_payload)
+
+    def ac_power_status(self):
+        self.calls.append("acPowerStatus")
+        if self.ac_error is not None:
+            raise self.ac_error
+        if self.ac_status != 200:
+            raise status_error(self.ac_status)
+        return deepcopy(self.ac_payload)
+
+    def batteries_status(self):
+        self.calls.append("batteries")
+        if self.battery_error is not None:
+            raise self.battery_error
+        return deepcopy(self.battery_payload)
 
 
 def _assert_private(report: dict, panel: _HostFirstPanel, entry_id: str) -> None:
@@ -191,8 +172,9 @@ async def _exercise_supported_shape(folder, host_payload, expected_ac: bool):
             assert await integration.async_setup_entry(hass, entry)
             coord = hass.data[DOMAIN][entry.entry_id][DATA_COORDINATOR]
             assert panel.calls == [
-                "interface", "deviceInfo", "zones", "outputs", "capabilities", *FIVE_READS,
+                "login", "interface", "deviceInfo", "zones", "outputs", "capabilities", *FIVE_READS,
             ]
+            assert panel.calls.count("login") == 1
             entity = HikAcPowerBinary(coord, entry.entry_id)
             assert entity.available is True
             assert entity.is_on is expected_ac
@@ -342,6 +324,7 @@ async def _exercise_transitions_and_timings(folder):
             assert await integration.async_setup_entry(hass, entry)
             coord = hass.data[DOMAIN][entry.entry_id][DATA_COORDINATOR]
             entity = HikAcPowerBinary(coord, entry.entry_id)
+            assert panel.calls.count("login") == 1
             assert panel.calls[-6:] == SIX_READS
             assert coord.ac_power_status == {"ACPowerStatus": {"connect": "normal"}}
             assert entity.available is True and entity.is_on is True

@@ -109,8 +109,10 @@ def classify_error(exc: Exception) -> str:
         *_current_hikaxpro_errors(), *_LOADED_HIKAXPRO_ERRORS
     )
 
-    if isinstance(exc, TimeoutError) or isinstance(
-        exc, _types_from(req_mods, _REQUESTS_TIMEOUT_NAMES)
+    if (
+        isinstance(exc, TimeoutError)
+        or isinstance(exc, _types_from(hik_mods, ("RequestTimeout",)))
+        or isinstance(exc, _types_from(req_mods, _REQUESTS_TIMEOUT_NAMES))
     ):
         return ERROR_TIMEOUT
 
@@ -124,8 +126,10 @@ def classify_error(exc: Exception) -> str:
     ):
         return ERROR_RESPONSE
 
-    if isinstance(exc, _BUILTIN_TRANSPORT_ERRORS) or isinstance(
-        exc, _types_from(req_mods, _REQUESTS_TRANSPORT_NAMES)
+    if (
+        isinstance(exc, _BUILTIN_TRANSPORT_ERRORS)
+        or isinstance(exc, _types_from(hik_mods, ("Unreachable",)))
+        or isinstance(exc, _types_from(req_mods, _REQUESTS_TRANSPORT_NAMES))
     ):
         return ERROR_TRANSPORT
 

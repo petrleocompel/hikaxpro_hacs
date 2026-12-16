@@ -35,7 +35,7 @@ async def _abandon(folder, section, cancel):
     release = Event()
     finished = asyncio.Event()
     original_status = first._read_status
-    original_request = panel.make_request
+    original_batteries = panel.batteries_status
     original_zones = panel.zone_status
 
     def pause():
@@ -48,9 +48,9 @@ async def _abandon(folder, section, cancel):
             pause()
         return result
 
-    def request(endpoint, *args):
-        result = original_request(endpoint, *args)
-        if section == endpoint.rsplit("/", 1)[-1]:
+    def batteries():
+        result = original_batteries()
+        if section == "batteries":
             pause()
         return result
 
@@ -76,7 +76,7 @@ async def _abandon(folder, section, cancel):
         deadline = asyncio.timeout(None)
         with (
             patch.object(panel, "zone_status", zones),
-            patch.object(panel, "make_request", request),
+            patch.object(panel, "batteries_status", batteries),
             patch.object(panel, "host_status", host),
             patch.object(first, "_read_status", worker),
             patch.object(integration, "timeout", return_value=deadline),
@@ -170,14 +170,13 @@ async def _stop_setup(folder):
     started = asyncio.Event()
     release = Event()
     finished = asyncio.Event()
-    request = panel.make_request
+    zones_config = panel.zones_config
     initialize = integration.HikAxProDataUpdateCoordinator.init_device
 
-    def pause(endpoint, *args):
-        result = request(endpoint, *args)
-        if endpoint.endswith("/zones"):
-            loop.call_soon_threadsafe(started.set)
-            assert release.wait(5)
+    def pause():
+        result = zones_config()
+        loop.call_soon_threadsafe(started.set)
+        assert release.wait(5)
         return result
 
     def worker(self, read):
@@ -189,7 +188,7 @@ async def _stop_setup(folder):
     try:
         with (
             patch.object(integration.hikaxpro, "HikAxPro", return_value=panel),
-            patch.object(panel, "make_request", pause),
+            patch.object(panel, "zones_config", pause),
             patch.object(integration.HikAxProDataUpdateCoordinator, "init_device", worker),
             patch.object(hass.config_entries, "async_forward_entry_setups") as forward,
         ):
@@ -200,7 +199,8 @@ async def _stop_setup(folder):
                 await pending
             release.set()
             await asyncio.wait_for(finished.wait(), 3)
-            assert panel.calls == ["interface", "deviceInfo", "zones"]
+            assert panel.calls == ["login", "interface", "deviceInfo", "zones"]
+            assert panel.calls.count("login") == 1
             assert entry.entry_id not in hass.data.get(integration.DOMAIN, {})
             forward.assert_not_called()
     finally:

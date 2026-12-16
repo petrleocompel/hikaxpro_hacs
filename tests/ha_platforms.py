@@ -238,6 +238,7 @@ def _ha_stubs() -> dict[str, types.ModuleType]:
         "homeassistant.exceptions": _module(
             "homeassistant.exceptions",
             ConfigEntryError=type("ConfigEntryError", (_TranslatedError,), {}),
+            ConfigEntryAuthFailed=type("ConfigEntryAuthFailed", (Exception,), {}),
             ConfigEntryNotReady=type("ConfigEntryNotReady", (Exception,), {}),
             ServiceValidationError=type("ServiceValidationError", (_TranslatedError,), {}),
         ),
@@ -264,6 +265,12 @@ def _ha_stubs() -> dict[str, types.ModuleType]:
                 )
             ),
             errors=SimpleNamespace(
+                Unreachable=type("Unreachable", (Exception,), {}),
+                AuthenticationError=type("AuthenticationError", (_UnexpectedResponseCodeError,), {}),
+                BadCredentials=type("BadCredentials", (_UnexpectedResponseCodeError,), {}),
+                LockedOut=type("LockedOut", (_UnexpectedResponseCodeError,), {}),
+                Forbidden=type("Forbidden", (_UnexpectedResponseCodeError,), {}),
+                Unsupported=type("Unsupported", (_UnexpectedResponseCodeError,), {}),
                 UnexpectedResponseCodeError=_UnexpectedResponseCodeError,
                 IncorrectResponseContentError=type("IncorrectResponseContentError", (Exception,), {}),
             ),

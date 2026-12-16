@@ -1,16 +1,30 @@
 {
     "config": {
         "abort": {
+            "reauth_successful": "Connexion réussie.",
             "already_configured": "L'appareil est déjà configuré"
         },
         "error": {
+            "account_locked": "Le compte est verrouillé",
             "cannot_connect": "Échec de la connexion",
+            "device_rejected": "Requête refusée par la centrale",
+            "forbidden": "Autorisations insuffisantes",
             "invalid_auth": "Authentification invalide",
             "invalid_code": "Code invalide",
             "invalid_code_format": "Format de code invalide. Vous ne pouvez utiliser que TEXT ou NUMBER comme valeur.",
-            "unknown": "Erreur inattendue"
+            "invalid_response": "Réponse invalide de la centrale",
+            "unknown": "Erreur inattendue",
+            "unsupported": "Non pris en charge par cette centrale"
         },
         "step": {
+            "reauth_confirm": {
+                "title": "Se reconnecter",
+                "description": "Saisissez les identifiants de la centrale existante. Si le compte est verrouillé, attendez son déverrouillage.",
+                "data": {
+                    "username": "Nom d'utilisateur",
+                    "password": "Mot de passe"
+                }
+            },
             "user": {
                 "title": "Ajouter un système AX Pro",
                 "data": {
@@ -51,11 +65,16 @@
             }
         },
         "error": {
+            "account_locked": "Le compte est verrouillé",
             "cannot_connect": "Échec de la connexion",
+            "device_rejected": "Requête refusée par la centrale",
+            "forbidden": "Autorisations insuffisantes",
             "invalid_auth": "Authentification invalide",
             "invalid_code": "Code invalide",
             "invalid_code_format": "Format de code invalide. Vous ne pouvez utiliser que TEXT ou NUMBER comme valeur.",
-            "unknown": "Erreur inattendue"
+            "invalid_response": "Réponse invalide de la centrale",
+            "unknown": "Erreur inattendue",
+            "unsupported": "Non pris en charge par cette centrale"
         },
         "abort": {
             "already_configured": "L'appareil est déjà configuré"

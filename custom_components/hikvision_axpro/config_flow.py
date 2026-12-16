@@ -79,13 +79,17 @@ class AxProHub:
         self.host = host
         self.username = username
         self.password = password
-        self.axpro = hikaxpro.HikAxPro(host, username, password)
+        self.axpro = hikaxpro.HikAxPro(
+            host,
+            username,
+            password,
+            user_level=hikaxpro.USER_LEVEL_ADMIN_OPERATOR,
+        )
         self.hass = hass
 
     async def authenticate(self) -> bool:
         """Check the provided credentials by connecting to ax pro."""
-        is_connect_success = await self.hass.async_add_executor_job(self.axpro.connect)
-        return is_connect_success
+        return await self.hass.async_add_executor_job(self.axpro.connect_or_raise)
 
 
 async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, Any]:
@@ -108,17 +112,47 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
             raise InvalidCode
 
     hub = AxProHub(data[CONF_HOST], data[CONF_USERNAME], data[CONF_PASSWORD], hass)
+    error_cls: type[HomeAssistantError] | None = None
     try:
         authenticated = await hub.authenticate()
+    except hikaxpro.errors.LockedOut:
+        error_cls = AccountLocked
+    except hikaxpro.errors.BadCredentials:
+        error_cls = InvalidAuth
+    except hikaxpro.errors.SessionExpired:
+        error_cls = CannotConnect
+    except hikaxpro.errors.Forbidden:
+        error_cls = Forbidden
+    except hikaxpro.errors.Unsupported:
+        error_cls = Unsupported
+    except hikaxpro.errors.DeviceRejected:
+        error_cls = DeviceRejected
+    except hikaxpro.errors.IncorrectResponseContentError:
+        error_cls = InvalidResponse
     except CONNECTION_ERRORS:
-        # Raise outside the handler so the capabilities URL and username
-        # are not attached to the form error through its exception context.
-        pass
+        error_cls = CannotConnect
     else:
         if not authenticated:
             raise InvalidAuth
         return {"title": f"Hikvision_axpro_{data['host']}"}
-    raise CannotConnect
+    # Raise outside the handler so the capabilities URL, username, and any
+    # client details are not attached to the form error through its context.
+    raise error_cls
+
+
+async def _validate_for_form(
+    hass: HomeAssistant, user_input: dict[str, Any]
+) -> tuple[dict[str, Any] | None, dict[str, str]]:
+    """Validate form input and map typed failures to localized form errors."""
+    try:
+        info = await validate_input(hass, user_input)
+    except Exception as err:  # pylint: disable=broad-except
+        for error_type, error_key in _FORM_ERRORS:
+            if isinstance(err, error_type):
+                return None, {"base": error_key}
+        _LOGGER.error("Unable to validate AX Pro configuration")
+        return None, {"base": "unknown"}
+    return info, {}
 
 
 class AxProConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -132,6 +166,28 @@ class AxProConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Get options flow for this handler."""
         return AxProOptionsFlowHandler()
 
+    async def async_step_reauth(self, entry_data: dict[str, Any]) -> FlowResult:
+        """Wait for an explicit submission before trying any credentials."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(self, user_input=None) -> FlowResult:
+        """Update only the credentials of the entry that requested reauthentication."""
+        entry = self._get_reauth_entry()
+        errors = {}
+        if user_input is not None:
+            credentials = {key: user_input[key] for key in (CONF_USERNAME, CONF_PASSWORD)}
+            _, errors = await _validate_for_form(self.hass, {**entry.data, **credentials})
+            if not errors:
+                return self.async_update_reload_and_abort(entry, data_updates=credentials)
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=vol.Schema({
+                vol.Required(CONF_USERNAME, default=entry.data[CONF_USERNAME]): str,
+                vol.Required(CONF_PASSWORD): str,
+            }),
+            errors=errors,
+        )
+
     async def async_step_user(self, user_input=None) -> FlowResult:
         """Handle the initial step."""
         if user_input is None:
@@ -139,22 +195,8 @@ class AxProConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 step_id="user", data_schema=STEP_USER_DATA_SCHEMA
             )
 
-        errors = {}
-
-        try:
-            info = await validate_input(self.hass, user_input)
-        except CannotConnect:
-            errors["base"] = "cannot_connect"
-        except InvalidAuth:
-            errors["base"] = "invalid_auth"
-        except InvalidCodeFormat:
-            errors["base"] = "invalid_code_format"
-        except InvalidCode:
-            errors["base"] = "invalid_code"
-        except Exception:  # pylint: disable=broad-except
-            _LOGGER.error("Unable to validate AX Pro configuration")
-            errors["base"] = "unknown"
-        else:
+        info, errors = await _validate_for_form(self.hass, user_input)
+        if not errors and info is not None:
             return self.async_create_entry(title=info["title"], data=user_input)
 
         return self.async_show_form(
@@ -175,22 +217,9 @@ class AxProOptionsFlowHandler(config_entries.OptionsFlow):
                 step_id="init",
                 data_schema=_options_schema(defaults),
             )
-        errors = {}
 
-        try:
-            info = await validate_input(self.hass, user_input)
-        except CannotConnect:
-            errors["base"] = "cannot_connect"
-        except InvalidAuth:
-            errors["base"] = "invalid_auth"
-        except InvalidCodeFormat:
-            errors["base"] = "invalid_code_format"
-        except InvalidCode:
-            errors["base"] = "invalid_code"
-        except Exception:  # pylint: disable=broad-except
-            _LOGGER.error("Unable to validate AX Pro configuration")
-            errors["base"] = "unknown"
-        else:
+        info, errors = await _validate_for_form(self.hass, user_input)
+        if not errors and info is not None:
             self.hass.config_entries.async_update_entry(
                 self.config_entry,
                 data=user_input,
@@ -203,7 +232,7 @@ class AxProOptionsFlowHandler(config_entries.OptionsFlow):
         return self.async_show_form(
             step_id="init",
             data_schema=_options_schema(defaults),
-            errors=errors
+            errors=errors,
         )
 
 
@@ -215,9 +244,42 @@ class InvalidAuth(HomeAssistantError):
     """Error to indicate there is invalid auth."""
 
 
+class AccountLocked(HomeAssistantError):
+    """Error to indicate the account or client is locked out."""
+
+
+class Forbidden(HomeAssistantError):
+    """Error to indicate the account lacks required permissions."""
+
+
+class Unsupported(HomeAssistantError):
+    """Error to indicate the panel does not support a required operation."""
+
+
+class InvalidResponse(HomeAssistantError):
+    """Error to indicate the panel returned a malformed response."""
+
+
+class DeviceRejected(HomeAssistantError):
+    """Error to indicate the panel rejected the login request."""
+
+
 class InvalidCodeFormat(HomeAssistantError):
     """Error to indicate code format is wrong."""
 
 
 class InvalidCode(HomeAssistantError):
-    """Error to indicate the code is in wrong format"""
+    """Error to indicate the code is in wrong format."""
+
+
+_FORM_ERRORS: tuple[tuple[type[HomeAssistantError], str], ...] = (
+    (AccountLocked, "account_locked"),
+    (InvalidAuth, "invalid_auth"),
+    (Forbidden, "forbidden"),
+    (Unsupported, "unsupported"),
+    (InvalidResponse, "invalid_response"),
+    (DeviceRejected, "device_rejected"),
+    (CannotConnect, "cannot_connect"),
+    (InvalidCodeFormat, "invalid_code_format"),
+    (InvalidCode, "invalid_code"),
+)

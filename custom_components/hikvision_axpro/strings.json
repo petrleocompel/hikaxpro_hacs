@@ -1,6 +1,14 @@
 {
     "config": {
       "step": {
+        "reauth_confirm": {
+          "title": "Sign in again",
+          "description": "Enter credentials for the existing panel. If the account is locked, wait for it to unlock before signing in.",
+          "data": {
+            "username": "[%key:common::config_flow::data::username%]",
+            "password": "[%key:common::config_flow::data::password%]"
+          }
+        },
         "user": {
           "data": {
             "host": "[%key:common::config_flow::data::host%]",
@@ -19,13 +27,19 @@
         }
       },
       "error": {
+        "account_locked": "Account is locked",
         "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]",
+        "device_rejected": "Request rejected by the panel",
+        "forbidden": "Insufficient permissions",
         "invalid_auth": "[%key:common::config_flow::error::invalid_auth%]",
         "invalid_code": "[%key:common::config_flow::error::invalid_code%]",
         "invalid_code_format": "[%key:common::config_flow::error::invalid_code_format%]",
-        "unknown": "[%key:common::config_flow::error::unknown%]"
+        "invalid_response": "Invalid response from the panel",
+        "unknown": "[%key:common::config_flow::error::unknown%]",
+        "unsupported": "Not supported by this panel"
       },
       "abort": {
+        "reauth_successful": "Signed in successfully.",
         "already_configured": "[%key:common::config_flow::abort::already_configured_device%]"
       }
     },
@@ -49,11 +63,16 @@
         }
       },
       "error": {
+        "account_locked": "Account is locked",
         "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]",
+        "device_rejected": "Request rejected by the panel",
+        "forbidden": "Insufficient permissions",
         "invalid_auth": "[%key:common::config_flow::error::invalid_auth%]",
         "invalid_code": "[%key:common::config_flow::error::invalid_code%]",
         "invalid_code_format": "[%key:common::config_flow::error::invalid_code_format%]",
-        "unknown": "[%key:common::config_flow::error::unknown%]"
+        "invalid_response": "Invalid response from the panel",
+        "unknown": "[%key:common::config_flow::error::unknown%]",
+        "unsupported": "Not supported by this panel"
       },
       "abort": {
         "already_configured": "[%key:common::config_flow::abort::already_configured_device%]"

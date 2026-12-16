@@ -26,6 +26,7 @@ from custom_components.hikvision_axpro import (
 from custom_components.hikvision_axpro.const import DATA_COORDINATOR, DOMAIN as REAL_DOMAIN
 from tools.check_v4_registry import _load
 
+from .fake_panel import FakePanelBase
 from .ha_platforms import load_platforms
 
 loaded = load_platforms()
@@ -634,8 +635,11 @@ def test_late_discovery_missing_failed_and_recovered_refreshes() -> None:
         harness["unload"]()
 
 
-class _SyntheticPanel:
+class _SyntheticPanel(FakePanelBase):
     """In-memory panel client supporting only the documented read endpoints."""
+
+    device_name = "Shared Panel"
+    device_model = "DS-PWA96-M2H-WE"
 
     def __init__(self, number: int) -> None:
         self.host = f"synthetic-panel-{number}.invalid"
@@ -645,37 +649,11 @@ class _SyntheticPanel:
         self.calls: list[str] = []
         self.fail = False
 
-    def get_interface_mac_address(self, number: int) -> str:
-        assert number == 1
-        self.calls.append("interface")
-        return self.mac
-
-    def build_url(self, url: str, as_json: bool) -> str:
-        return url
-
-    def make_request(self, endpoint: str, method: str, data: Any, as_json: bool) -> Any:
-        assert method == "GET" and data is None
-        name = endpoint.rsplit("/", 1)[-1]
-        self.calls.append(name)
-        if name == "exDevStatus" and self.fail:
-            raise ConnectionError("synthetic failure")
-        content = {
-            "deviceInfo": {},
-            "zones": {"List": self.zone_configs},
-            "outputs": {},
-            "capabilities": {"HostControlCap": {}},
-            "exDevStatus": {"ExDevStatus": {}},
-            "acPowerStatus": {"ACPowerStatus": {"connect": "normal"}},
-            "batteries": {"BatteryList": []},
-        }[name]
-        return SimpleNamespace(
-            status_code=200,
-            json=lambda: content,
-            text="<DeviceInfo><deviceName>Shared Panel</deviceName><model>DS-PWA96-M2H-WE</model></DeviceInfo>",
-        )
-
     def peripherals_status(self) -> dict[str, Any]:
-        return self.make_request("exDevStatus", "GET", None, True).json()
+        self.calls.append("exDevStatus")
+        if self.fail:
+            raise ConnectionError("synthetic failure")
+        return {"ExDevStatus": {}}
 
     def subsystem_status(self) -> dict[str, Any]:
         self.calls.append("areas")
@@ -688,6 +666,14 @@ class _SyntheticPanel:
     def host_status(self) -> dict[str, Any]:
         self.calls.append("host")
         return {"HostStatus": {"faultNum": 0}}
+
+    def ac_power_status(self) -> dict[str, Any]:
+        self.calls.append("acPowerStatus")
+        return {"ACPowerStatus": {"connect": "normal"}}
+
+    def batteries_status(self) -> dict[str, Any]:
+        self.calls.append("batteries")
+        return {"BatteryList": []}
 
 
 def _real_entry(panel: _SyntheticPanel) -> ConfigEntry:
@@ -771,6 +757,8 @@ async def _exercise_real_ha(folder) -> None:
             for entry in entries:
                 hass.config_entries._entries[entry.entry_id] = entry
                 assert await integration.async_setup_entry(hass, entry)
+            for panel in panels:
+                assert panel.calls.count("login") == 1
 
             act_0 = reg_row(0, "binary_sensor", "activity-0")
             act_1 = reg_row(1, "binary_sensor", "activity-0")

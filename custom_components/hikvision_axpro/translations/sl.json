@@ -1,16 +1,30 @@
 {
     "config": {
         "abort": {
+            "reauth_successful": "Prijava je uspela.",
             "already_configured": "Naprava je že konfigurirana"
         },
         "error": {
+            "account_locked": "Račun je zaklenjen",
             "cannot_connect": "Povezava ni uspela",
+            "device_rejected": "Centrala je zavrnila zahtevo",
+            "forbidden": "Nezadostna dovoljenja",
             "invalid_auth": "Neveljavna avtentikacija",
             "invalid_code": "Neveljavna koda",
             "invalid_code_format": "Neveljavna oblika kode. Oblika kode lahko kot vrednost sprejme samo NUMBER ali TEXT.",
-            "unknown": "Nepričakovana napaka"
+            "invalid_response": "Neveljaven odgovor centrale",
+            "unknown": "Nepričakovana napaka",
+            "unsupported": "Ta centrala tega ne podpira"
         },
         "step": {
+            "reauth_confirm": {
+                "title": "Ponovna prijava",
+                "description": "Vnesite prijavne podatke za obstoječo centralo. Če je račun zaklenjen, počakajte na odklep.",
+                "data": {
+                    "username": "Uporabniško ime",
+                    "password": "Geslo"
+                }
+            },
             "user": {
                 "title": "Dodaj AX Pro sistem",
                 "data": {
@@ -51,11 +65,16 @@
             }
         },
         "error": {
+            "account_locked": "Račun je zaklenjen",
             "cannot_connect": "Povezava ni uspela",
+            "device_rejected": "Centrala je zavrnila zahtevo",
+            "forbidden": "Nezadostna dovoljenja",
             "invalid_auth": "Neveljavna avtentikacija",
             "invalid_code": "Neveljavna koda",
             "invalid_code_format": "Neveljavna oblika kode. Oblika kode lahko kot vrednost sprejme samo NUMBER ali TEXT.",
-            "unknown": "Nepričakovana napaka"
+            "invalid_response": "Neveljaven odgovor centrale",
+            "unknown": "Nepričakovana napaka",
+            "unsupported": "Ta centrala tega ne podpira"
         },
         "abort": {
             "already_configured": "Naprava je že konfigurirana"

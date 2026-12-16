@@ -35,12 +35,12 @@ def setup_env():
     assert hass.data[component.DOMAIN] == {"other": other}
 
 
-@pytest.mark.parametrize("failure_step", [0, 1])
+@pytest.mark.parametrize("failure_step", [0, 1, 2])
 @pytest.mark.parametrize("error_type", [RequestsConnectionError, ReadTimeout, TimeoutError])
 def test_requests_connection_error_causes_setup_retry(setup_env, failure_step, error_type):
     hass, entry, _ = setup_env
     failure = error_type("network unreachable at private-host?username=private-user")
-    results = ["mac", "initialized"]
+    results = [True, "mac", "initialized"]
     results[failure_step] = failure
     hass.async_add_executor_job.side_effect = results
     with pytest.raises(component.ConfigEntryNotReady) as caught:
@@ -50,7 +50,7 @@ def test_requests_connection_error_causes_setup_retry(setup_env, failure_step, e
     hass.config_entries.async_forward_entry_setups.assert_not_awaited()
 
 
-@pytest.mark.parametrize("failure_step", [0, 1])
+@pytest.mark.parametrize("failure_step", [0, 1, 2])
 @pytest.mark.parametrize("error", [
     AssertionError("private"), ExpatError("private"), KeyError("private"),
     ValueError("private"), TypeError("private"),
@@ -59,7 +59,7 @@ def test_requests_connection_error_causes_setup_retry(setup_env, failure_step, e
 ])
 def test_bad_setup_response_is_retryable_and_sanitized(setup_env, failure_step, error):
     hass, entry, _ = setup_env
-    results = ["mac", None]
+    results = [True, "mac", None]
     results[failure_step] = error
     hass.async_add_executor_job.side_effect = results
     with pytest.raises(component.ConfigEntryNotReady, match="Invalid AX Pro setup response") as caught:
@@ -73,18 +73,43 @@ def test_bad_setup_response_is_retryable_and_sanitized(setup_env, failure_step, 
 @pytest.mark.parametrize("mac", [None, "", "   "])
 def test_missing_panel_identity_retries_before_device_registration(setup_env, mac):
     hass, entry, coordinator = setup_env
-    hass.async_add_executor_job.return_value = mac
+    hass.async_add_executor_job.side_effect = [True, mac]
     with pytest.raises(component.ConfigEntryNotReady, match="identity"):
         asyncio.run(component.async_setup_entry(hass, entry))
     coordinator.assert_not_called()
-    assert hass.async_add_executor_job.await_count == 1
+    assert hass.async_add_executor_job.await_count == 2
 
 
 @pytest.mark.parametrize("failure", [RuntimeError("platform error"), asyncio.CancelledError()])
 def test_failed_forwarding_keeps_only_the_other_coordinator(setup_env, failure):
     hass, entry, _ = setup_env
-    hass.async_add_executor_job.side_effect = ["00:11:22:33:44:55", None]
+    hass.async_add_executor_job.side_effect = [True, "00:11:22:33:44:55", None]
     hass.config_entries.async_forward_entry_setups.side_effect = failure
     with pytest.raises(type(failure)):
         asyncio.run(component.async_setup_entry(hass, entry))
     hass.config_entries.async_forward_entry_setups.assert_awaited_once()
+
+
+@pytest.mark.parametrize("failure_step", (0, 1, 2))
+@pytest.mark.parametrize(("failure", "expected", "reason"), [
+    (component.hikaxpro.errors.LockedOut(retry_after=80), component.ConfigEntryAuthFailed, "locked"),
+    (component.hikaxpro.errors.BadCredentials(retries_left=0), component.ConfigEntryAuthFailed, "credentials"),
+    (component.hikaxpro.errors.Forbidden(), component.ConfigEntryError, "permission"),
+    (component.hikaxpro.errors.Unsupported(), component.ConfigEntryError, "unsupported"),
+    (component.hikaxpro.errors.SessionExpired(), component.ConfigEntryNotReady, "response"),
+    (component.hikaxpro.errors.RequestTimeout(), component.ConfigEntryNotReady, "connection"),
+    (component.hikaxpro.errors.Unreachable(), component.ConfigEntryNotReady, "connection"),
+])
+def test_v3_setup_error_at_each_stage(setup_env, failure_step, failure, expected, reason):
+    hass, entry, _ = setup_env
+    results = [True, "mac", None]
+    results[failure_step] = failure
+    hass.async_add_executor_job.side_effect = results
+    with pytest.raises(expected, match=reason) as caught:
+        asyncio.run(component.async_setup_entry(hass, entry))
+    assert type(caught.value) is expected
+    assert hass.async_add_executor_job.await_count == failure_step + 1
+    assert hass.async_add_executor_job.await_args_list[0].args == (
+        component.hikaxpro.HikAxPro.return_value.connect_or_raise,
+    )
+    hass.config_entries.async_forward_entry_setups.assert_not_awaited()

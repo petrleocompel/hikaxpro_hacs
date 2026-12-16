@@ -1,5 +1,10 @@
 # Changelog
 
+## v4.0.0-alpha.14
+- **feat** — Use [hikaxpro 3.0.0b1](docs/ALPHA_14.md) for panel reads and distinguish connection failures, locked accounts and insufficient permissions.
+- **feat** — Prompt for credentials on the affected entry after a login refusal. Keep existing entities, polling frequency and live event settings.
+- **fix** — Stop a refresh on an authentication failure even when it occurs during an optional read.
+
 ## v4.0.0-alpha.13
 - **feat** — Add an [arming and disarming summary](docs/ALPHA_13.md) per live panel for grouped area notifications. Keep individual reports and alarm events immediate.
 - **docs** — Explain timing limits and include a tested local notification example.

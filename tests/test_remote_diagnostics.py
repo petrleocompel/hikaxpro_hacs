@@ -29,19 +29,6 @@ ENTRY_B = "entry-b"
 MAC_A = "001122334455"
 MAC_B = "112233445566"
 HOST = "192.0.2.10"
-EXDEV_URL = f"http://{HOST}/ISAPI/SecurityCP/status/exDevStatus"
-
-
-class _Response:
-    def __init__(self, status_code: int, payload: Any, text: str = "{}") -> None:
-        self.status_code = status_code
-        self._payload = payload
-        self.text = text
-
-    def json(self) -> Any:
-        if isinstance(self._payload, Exception):
-            raise self._payload
-        return copy.deepcopy(self._payload)
 
 
 def _remote(remote_id: int, **fields: Any) -> dict[str, Any]:
@@ -148,13 +135,19 @@ class _AxPro:
         self.exdev_text = "{}"
         self.json_error: Exception | None = None
 
+    def connect_or_raise(self) -> bool:
+        self.calls.append("connect_or_raise")
+        return True
+
     def peripherals_status(self):
-        response = self.make_request(EXDEV_URL, "GET", None, True)
-        if response.status_code != 200:
+        self.calls.append("peripherals_status")
+        if self.json_error is not None:
+            raise self.json_error
+        if self.exdev_status != 200:
             raise loaded.coordinator.hikaxpro.errors.UnexpectedResponseCodeError(
-                response.status_code, response.text
+                self.exdev_status, self.exdev_text
             )
-        return response.json()
+        return copy.deepcopy(self.exdev)
 
     def subsystem_status(self) -> dict[str, Any]:
         self.calls.append("subsystem_status")
@@ -176,28 +169,21 @@ class _AxPro:
             }
         }
 
-    def build_url(self, endpoint: str, is_json: bool = False) -> str:
-        return endpoint
+    def ac_power_status(self) -> dict[str, Any]:
+        self.calls.append("ac_power_status")
+        raise loaded.coordinator.hikaxpro.errors.Unsupported(404, "unsupported")
 
-    def make_request(self, endpoint: str, method: str, data: Any, is_json: bool) -> _Response:
-        self.calls.append(endpoint)
-        if endpoint.endswith("/ISAPI/SecurityCP/status/exDevStatus"):
-            if self.json_error is not None:
-                return _Response(200, self.json_error, self.exdev_text)
-            return _Response(self.exdev_status, self.exdev, self.exdev_text)
-        if endpoint.endswith("/ISAPI/SecurityCP/status/acPowerStatus"):
-            return _Response(404, None)
-        if endpoint.endswith("/ISAPI/SecurityCP/status/batteries"):
-            return _Response(200, {"BatteryList": []})
-        raise AssertionError(f"unexpected request {endpoint}")
+    def batteries_status(self) -> dict[str, Any]:
+        self.calls.append("batteries_status")
+        return {"BatteryList": []}
 
 
 _HOST_AC_REFRESH = [
     "subsystem_status",
     "zone_status",
-    EXDEV_URL,
+    "peripherals_status",
     "host_status",
-    f"http://{HOST}/ISAPI/SecurityCP/status/batteries",
+    "batteries_status",
 ]
 
 
@@ -231,7 +217,7 @@ def _refresh(coordinator: Any, axpro: _AxPro, exdev: dict[str, Any]) -> None:
     before = len(axpro.calls)
     coordinator._update_data()
     assert axpro.calls[before:] == _HOST_AC_REFRESH
-    assert axpro.calls[before:].count(EXDEV_URL) == 1
+    assert axpro.calls[before:].count("peripherals_status") == 1
 
 
 def _binaries(coordinator: Any, entry_id: str) -> list[Any]:
@@ -571,6 +557,15 @@ def test_errors_do_not_include_the_peripheral_body(caplog) -> None:
             raise AssertionError("expected the JSON failure")
     _assert_no_secrets(message)
     _assert_no_secrets(caplog.text)
+
+    caplog.clear()
+    axpro.json_error = loaded.coordinator.hikaxpro.errors.AuthenticationError(401, SECRET_USER)
+    try:
+        coordinator._update_data()
+    except loaded.coordinator.hikaxpro.errors.AuthenticationError:
+        pass
+    else:
+        raise AssertionError("expected AuthenticationError to propagate")
 
     caplog.clear()
     axpro.json_error = None

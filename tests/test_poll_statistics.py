@@ -43,6 +43,7 @@ from custom_components.hikvision_axpro.poll_comparison import (
 from custom_components.hikvision_axpro.poll_statistics import PollStatistics
 from custom_components.hikvision_axpro.refresh import READ_SECTIONS, StatusSnapshot
 from tools.check_v4_registry import _load
+from .fake_panel import FakePanelBase, status_error
 from .test_ha_lifecycle import _entry
 
 
@@ -293,7 +294,7 @@ def test_poll_statistics_unit_bounded_allowlisted_and_fresh_copies():
     assert set(bounded["ac_sources"]) == {"direct", "host"}
 
 
-class _StatsPanel:
+class _StatsPanel(FakePanelBase):
     """In-memory synthetic panel supporting full AC/host/error scenarios with zero I/O."""
 
     def __init__(self, number: int) -> None:
@@ -318,41 +319,11 @@ class _StatsPanel:
         self.fail_error: Exception | None = None
         self.zone_override: object = None
 
-    def get_interface_mac_address(self, number: int) -> str:
-        assert number == 1
-        self.calls.append("interface")
-        return self.mac
-
-    def build_url(self, url: str, as_json: bool) -> str:
-        return url
-
-    def make_request(self, endpoint: str, method: str, data, as_json: bool):
-        assert method == "GET" and data is None
-        name = endpoint.rsplit("/", 1)[-1]
-        self.calls.append(name)
-        if name == "exDevStatus" and self.fail_error is not None:
-            raise self.fail_error
-        if name == "acPowerStatus":
-            if self.ac_error is not None:
-                raise self.ac_error
-            payload = deepcopy(self.ac_payload)
-            return SimpleNamespace(status_code=self.ac_status, json=lambda: payload, text="")
-        content = {
-            "deviceInfo": {},
-            "zones": {"List": []},
-            "outputs": {},
-            "capabilities": {"HostControlCap": {}},
-            "exDevStatus": {"ExDevStatus": deepcopy(self.peripherals_direct)},
-            "batteries": {"BatteryList": deepcopy(self.batteries_direct)},
-        }[name]
-        return SimpleNamespace(
-            status_code=200,
-            json=lambda: content,
-            text="<DeviceInfo><deviceName>private-panel</deviceName><model>private-model</model></DeviceInfo>",
-        )
-
     def peripherals_status(self):
-        return self.make_request("exDevStatus", "GET", None, True).json()
+        self.calls.append("exDevStatus")
+        if self.fail_error is not None:
+            raise self.fail_error
+        return {"ExDevStatus": deepcopy(self.peripherals_direct)}
 
     def subsystem_status(self):
         self.calls.append("areas")
@@ -377,6 +348,18 @@ class _StatsPanel:
                 "ExDevStatus": deepcopy(self.peripherals_host),
             }
         }
+
+    def ac_power_status(self):
+        self.calls.append("acPowerStatus")
+        if self.ac_error is not None:
+            raise self.ac_error
+        if self.ac_status != 200:
+            raise status_error(self.ac_status)
+        return deepcopy(self.ac_payload)
+
+    def batteries_status(self):
+        self.calls.append("batteries")
+        return {"BatteryList": deepcopy(self.batteries_direct)}
 
 
 def test_init_counts_once_averages_ac_diagnostics_failures_and_privacy(tmp_path):
@@ -451,8 +434,9 @@ async def _exercise_statistics(folder):
             assert await integration.async_setup_entry(hass, entry)
             coord = hass.data[DOMAIN][entry.entry_id][DATA_COORDINATOR]
             assert panel.calls == [
-                "interface", "deviceInfo", "zones", "outputs", "capabilities", *status_cycle_five,
+                "login", "interface", "deviceInfo", "zones", "outputs", "capabilities", *status_cycle_five,
             ]
+            assert panel.calls.count("login") == 1
             before = panel.calls.copy()
             report = await read_diag(hass, entry)
             assert panel.calls == before  # zero reads on diagnostic download
@@ -820,20 +804,25 @@ async def _exercise_isolation_and_reload(folder):
 
 
 @pytest.mark.parametrize(
-    "ac_error",
+    ("ac_error", "expected_source", "expected_kind"),
     [
-        ValueError("secret-json-parse-error"),
-        TimeoutError("192.0.2.11 secret-timeout"),
-        ConnectionError("192.0.2.11 secret-reset"),
+        (ValueError("secret-json-parse-error"), "request_failed", "response"),
+        (integration.hikaxpro.errors.IncorrectResponseContentError(), "invalid", "response"),
+        (TimeoutError("192.0.2.11 secret-timeout"), "request_failed", "timeout"),
+        (integration.hikaxpro.errors.RequestTimeout(), "request_failed", "timeout"),
+        (ConnectionError("192.0.2.11 secret-reset"), "request_failed", "transport"),
+        (integration.hikaxpro.errors.Unreachable(), "request_failed", "transport"),
     ],
 )
-def test_direct_ac_transport_and_json_errors_classify_request_failed_with_fallback(
-    tmp_path, ac_error
+def test_direct_ac_distinguishes_invalid_responses_from_request_failure(
+    tmp_path, ac_error, expected_source, expected_kind
 ):
-    asyncio.run(_exercise_ac_error(tmp_path, ac_error))
+    asyncio.run(_exercise_ac_error(tmp_path, ac_error, expected_source, expected_kind))
 
 
-async def _exercise_ac_error(folder, ac_error: Exception):
+async def _exercise_ac_error(
+    folder, ac_error: Exception, expected_source: str, expected_kind: str
+):
     from custom_components.hikvision_axpro.host_entities import HikAcPowerBinary
 
     hass, _, _ = await _load(folder)
@@ -857,10 +846,17 @@ async def _exercise_ac_error(folder, ac_error: Exception):
         report = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
         blob = json.dumps(report)
         assert "secret" not in blob and panel.host not in blob and entry.entry_id not in blob
-        assert report["ac_sources"] == {"direct": "request_failed", "host": "missing"}
+        assert report["ac_sources"] == {"direct": expected_source, "host": "missing"}
         assert report["poll_comparison"]["ac_power"] == "unavailable"
+        assert report["poll_statistics"]["optional_errors"] == {
+            "ac_power": {expected_kind: 1},
+        }
         assert report["poll_statistics"]["ac_sources"]["direct"] == {
-            "valid": 0, "missing": 0, "invalid": 0, "request_failed": 1, "skipped": 0,
+            "valid": 0,
+            "missing": 0,
+            "invalid": int(expected_source == "invalid"),
+            "request_failed": int(expected_source == "request_failed"),
+            "skipped": 0,
         }
         assert report["poll_statistics"]["ac_sources"]["host"] == {
             "valid": 0, "missing": 1, "invalid": 0, "request_failed": 0, "skipped": 0,

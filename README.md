@@ -7,6 +7,10 @@ HACS repository of Hikvision Ax Pro integration for home assistant
 > With more than one configured panel, specify `config_entry_id` in each
 > panel service call. A code-only downgrade cannot restore the old registry.
 
+[Alpha 14](docs/ALPHA_14.md) uses `hikaxpro==3.0.0b1`. Follow the Home
+Assistant reauthentication prompt if the panel rejects your credentials.
+Wait for a locked account to unlock before signing in again.
+
 **Type**: Local integration (not using any cloud connection - only connecting to device)
 **IOT Class**: `local_polling` aka Pulling data from device in predefined interval (default 30 sec)
 

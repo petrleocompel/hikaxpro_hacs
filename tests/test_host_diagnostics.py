@@ -248,6 +248,7 @@ def _ha_stubs() -> dict[str, types.ModuleType]:
         "homeassistant.exceptions": _module(
             "homeassistant.exceptions",
             ConfigEntryError=type("ConfigEntryError", (Exception,), {}),
+            ConfigEntryAuthFailed=type("ConfigEntryAuthFailed", (Exception,), {}),
             ConfigEntryNotReady=type("ConfigEntryNotReady", (Exception,), {}),
             ServiceValidationError=type("ServiceValidationError", (Exception,), {}),
         ),
@@ -274,6 +275,12 @@ def _ha_stubs() -> dict[str, types.ModuleType]:
                 )
             ),
             errors=SimpleNamespace(
+                Unreachable=type("Unreachable", (Exception,), {}),
+                AuthenticationError=type("AuthenticationError", (_UnexpectedResponseCodeError,), {}),
+                BadCredentials=type("BadCredentials", (_UnexpectedResponseCodeError,), {}),
+                LockedOut=type("LockedOut", (_UnexpectedResponseCodeError,), {}),
+                Forbidden=type("Forbidden", (_UnexpectedResponseCodeError,), {}),
+                Unsupported=type("Unsupported", (_UnexpectedResponseCodeError,), {}),
                 UnexpectedResponseCodeError=_UnexpectedResponseCodeError,
                 IncorrectResponseContentError=type("IncorrectResponseContentError", (Exception,), {}),
             ),
@@ -630,8 +637,13 @@ class _AxPro:
         self.battery_payload: Any = {"BatteryList": []}
         self.battery_error: Exception | None = None
 
-    def peripherals_status(self):
-        return self.make_request(f"http://{self.host}/ISAPI/SecurityCP/status/exDevStatus", "GET", None, True).json()
+    def connect_or_raise(self) -> bool:
+        self.calls.append("connect_or_raise")
+        return True
+
+    def peripherals_status(self) -> dict[str, Any]:
+        self.calls.append("peripherals_status")
+        return {"ExDevStatus": None}
 
     def subsystem_status(self) -> dict[str, Any]:
         self.calls.append("subsystem_status")
@@ -647,20 +659,19 @@ class _AxPro:
             raise self.host_error
         return self.host_payload
 
-    def build_url(self, endpoint: str, is_json: bool = False) -> str:
-        return endpoint
+    def ac_power_status(self) -> Any:
+        self.calls.append("ac_power_status")
+        if self.ac_status != 200:
+            raise coordinator_mod.hikaxpro.errors.UnexpectedResponseCodeError(self.ac_status)
+        return self.ac_payload
 
-    def make_request(self, endpoint: str, method: str, data: Any, is_json: bool) -> _Response:
-        self.calls.append(endpoint)
-        if endpoint.endswith("/ISAPI/SecurityCP/status/exDevStatus"):
-            return _Response(200, {"ExDevStatus": None})
-        if endpoint.endswith("/ISAPI/SecurityCP/status/acPowerStatus"):
-            return _Response(self.ac_status, self.ac_payload)
-        if endpoint.endswith("/ISAPI/SecurityCP/status/batteries"):
-            if self.battery_error is not None:
-                raise self.battery_error
-            return _Response(self.battery_status, self.battery_payload)
-        raise AssertionError(f"unexpected request {endpoint}")
+    def batteries_status(self) -> Any:
+        self.calls.append("batteries_status")
+        if self.battery_error is not None:
+            raise self.battery_error
+        if self.battery_status != 200:
+            raise coordinator_mod.hikaxpro.errors.UnexpectedResponseCodeError(self.battery_status)
+        return self.battery_payload
 
 
 def _coordinator(axpro: _AxPro) -> Any:
@@ -679,9 +690,9 @@ def _coordinator(axpro: _AxPro) -> Any:
 _HOST_AC_REFRESH = [
     "subsystem_status",
     "zone_status",
-    "http://192.0.2.10/ISAPI/SecurityCP/status/exDevStatus",
+    "peripherals_status",
     "host_status",
-    "http://192.0.2.10/ISAPI/SecurityCP/status/batteries",
+    "batteries_status",
 ]
 
 

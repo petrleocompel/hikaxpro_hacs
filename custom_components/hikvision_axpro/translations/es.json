@@ -1,16 +1,30 @@
 {
     "config": {
         "abort": {
+            "reauth_successful": "Sesión iniciada correctamente.",
             "already_configured": "El dispositivo ya está configurado"
         },
         "error": {
+            "account_locked": "La cuenta está bloqueada",
             "cannot_connect": "No se pudo conectar",
+            "device_rejected": "Solicitud rechazada por la central",
+            "forbidden": "Permisos insuficientes",
             "invalid_auth": "Autenticación inválida",
             "invalid_code": "Código inválido",
             "invalid_code_format": "Formato de código inválido. Solo se puede usar TEXT o NUMBER como valor.",
-            "unknown": "Error inesperado"
+            "invalid_response": "Respuesta no válida de la central",
+            "unknown": "Error inesperado",
+            "unsupported": "No compatible con esta central"
         },
         "step": {
+            "reauth_confirm": {
+                "title": "Volver a iniciar sesión",
+                "description": "Introduce las credenciales de la central existente. Si la cuenta está bloqueada, espera a que se desbloquee.",
+                "data": {
+                    "username": "Usuario",
+                    "password": "Contraseña"
+                }
+            },
             "user": {
                 "title": "Añadir sistema AX Pro",
                 "data": {
@@ -51,11 +65,16 @@
             }
         },
         "error": {
+            "account_locked": "La cuenta está bloqueada",
             "cannot_connect": "No se pudo conectar",
+            "device_rejected": "Solicitud rechazada por la central",
+            "forbidden": "Permisos insuficientes",
             "invalid_auth": "Autenticación inválida",
             "invalid_code": "Código inválido",
             "invalid_code_format": "Formato de código inválido. Solo se puede usar TEXT o NUMBER como valor.",
-            "unknown": "Error inesperado"
+            "invalid_response": "Respuesta no válida de la central",
+            "unknown": "Error inesperado",
+            "unsupported": "No compatible con esta central"
         },
         "abort": {
             "already_configured": "El dispositivo ya está configurado"

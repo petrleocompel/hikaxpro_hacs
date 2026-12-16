@@ -1,16 +1,30 @@
 {
     "config": {
         "abort": {
+            "reauth_successful": "Přihlášení proběhlo úspěšně.",
             "already_configured": "Zařízení je již nastaveno"
         },
         "error": {
+            "account_locked": "Účet je uzamčen",
             "cannot_connect": "Nepodařilo se připojit",
+            "device_rejected": "Ústředna požadavek odmítla",
+            "forbidden": "Nedostatečná oprávnění",
             "invalid_auth": "Neplatné ověření",
             "invalid_code": "Neplatný kód",
             "invalid_code_format": "Neplatný formát kódu. Formát kódu může mít pouze hodnotu NUMBER nebo TEXT.",
-            "unknown": "Neočekávaná chyba"
+            "invalid_response": "Neplatná odpověď z ústředny",
+            "unknown": "Neočekávaná chyba",
+            "unsupported": "Ústředna tuto operaci nepodporuje"
         },
         "step": {
+            "reauth_confirm": {
+                "title": "Přihlásit se znovu",
+                "description": "Zadejte přihlašovací údaje ke stávající ústředně. Pokud je účet uzamčený, počkejte na jeho odemčení.",
+                "data": {
+                    "username": "Uživatelské jméno",
+                    "password": "Heslo"
+                }
+            },
             "user": {
                 "title": "Přidání systému AX Pro",
                 "data": {
@@ -51,11 +65,16 @@
             }
         },
         "error": {
+            "account_locked": "Účet je uzamčen",
             "cannot_connect": "Nepodařilo se připojit",
+            "device_rejected": "Ústředna požadavek odmítla",
+            "forbidden": "Nedostatečná oprávnění",
             "invalid_auth": "Neplatné ověření",
             "invalid_code": "Neplatný kód",
             "invalid_code_format": "Neplatný formát kódu. Formát kódu může mít pouze hodnotu NUMBER nebo TEXT.",
-            "unknown": "Neočekávaná chyba"
+            "invalid_response": "Neplatná odpověď z ústředny",
+            "unknown": "Neočekávaná chyba",
+            "unsupported": "Ústředna tuto operaci nepodporuje"
         },
         "abort": {
             "already_configured": "Zařízení je již nastaveno"

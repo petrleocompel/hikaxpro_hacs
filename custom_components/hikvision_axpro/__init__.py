@@ -31,7 +31,9 @@ from homeassistant.const import (
     Platform,
 )
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady, ServiceValidationError
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady, ServiceValidationError,
+)
 import homeassistant.helpers.entity_registry as er
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -50,7 +52,7 @@ from .const import (
     USE_CODE_ARMING,
 )
 from .entity_id import migrate_invalid_entity_ids
-from .host_diagnostics import classify_ac_sources, store_host_status
+from .host_diagnostics import AC_SOURCE_INVALID, classify_ac_sources, store_host_status
 from .live_stream import LiveStream
 from .model import (
     Arming,
@@ -105,7 +107,11 @@ PLATFORMS: list[Platform] = [
 ]
 _LOGGER = logging.getLogger(__name__)
 
-CONNECTION_ERRORS = (TimeoutError, ConnectionError, RequestsConnectionError, RequestsTimeout)
+CONNECTION_ERRORS = (
+    TimeoutError, ConnectionError, RequestsConnectionError, RequestsTimeout,
+    hikaxpro.errors.Unreachable,
+)
+_LOGIN_REFUSALS = (hikaxpro.errors.BadCredentials, hikaxpro.errors.LockedOut)
 # The wire models use assertions for type checks. Client exceptions may
 # include a full response, so never expose them as HA error messages.
 _RESPONSE_ERRORS = (
@@ -294,6 +300,13 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
+def _reauth_error(error: Exception) -> ConfigEntryAuthFailed:
+    """Only explicit refusals require operator intervention."""
+    if isinstance(error, hikaxpro.errors.LockedOut):
+        return ConfigEntryAuthFailed("AX Pro account locked. Wait for unlock before signing in.")
+    return ConfigEntryAuthFailed("AX Pro credentials rejected")
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up hikvision_axpro from a config entry."""
     # HA persists config entries and registry rows on separate schedules.
@@ -319,35 +332,37 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         CONF_SCAN_INTERVAL, SCAN_INTERVAL.total_seconds()
     )
 
-    try:
-        async with timeout(10):
-            mac = await hass.async_add_executor_job(axpro.get_interface_mac_address, 1)
-    except CONNECTION_ERRORS:
-        raise ConfigEntryNotReady("AX Pro connection failed") from None
-    except _RESPONSE_ERRORS:
-        raise ConfigEntryNotReady("Invalid AX Pro setup response") from None
-
-    if not isinstance(mac, str) or not mac.strip():
-        raise ConfigEntryNotReady("Panel interface identity is unavailable")
-
-    coordinator = HikAxProDataUpdateCoordinator(
-        hass,
-        axpro,
-        mac,
-        use_code,
-        code_format,
-        use_code_arming,
-        code,
-        update_interval,
-        use_sub_systems,
-        auto_bypass_on_arm=auto_bypass_on_arm,
-        config_entry=entry,
-        debug_summary=entry.data.get(ENABLE_DEBUG_OUTPUT, False),
-    )
     initial_read = StatusRead()
     try:
+        # Authenticate once before the interface read. The client owns session renewal.
+        async with timeout(10):
+            await hass.async_add_executor_job(axpro.connect_or_raise)
+            mac = await hass.async_add_executor_job(axpro.get_interface_mac_address, 1)
+        if not isinstance(mac, str) or not mac.strip():
+            raise ConfigEntryNotReady("Panel interface identity is unavailable")
+
+        coordinator = HikAxProDataUpdateCoordinator(
+            hass,
+            axpro,
+            mac,
+            use_code,
+            code_format,
+            use_code_arming,
+            code,
+            update_interval,
+            use_sub_systems,
+            auto_bypass_on_arm=auto_bypass_on_arm,
+            config_entry=entry,
+            debug_summary=entry.data.get(ENABLE_DEBUG_OUTPUT, False),
+        )
         async with timeout(10):
             await hass.async_add_executor_job(coordinator.init_device, initial_read)
+    except _LOGIN_REFUSALS as exc:
+        raise _reauth_error(exc) from None
+    except hikaxpro.errors.Forbidden:
+        raise ConfigEntryError("AX Pro permission denied during setup") from None
+    except hikaxpro.errors.Unsupported:
+        raise ConfigEntryError("Required AX Pro operation unsupported") from None
     except CONNECTION_ERRORS:
         raise ConfigEntryNotReady("AX Pro connection failed") from None
     except _RESPONSE_ERRORS:
@@ -456,7 +471,7 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         self.code = code
         self.use_sub_systems = use_sub_systems
         self.auto_bypass_on_arm = auto_bypass_on_arm
-        # The client logger is shared across entries and can emit raw sessions.
+        # Keep debug summaries local to this entry.
         self.debug_summary = debug_summary
         self.poll_comparison: dict[str, str] = {}
         self.ac_sources: dict[str, str] = {}
@@ -491,16 +506,7 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         )
 
     def _get_device_info(self):
-        endpoint = self.axpro.build_url(
-            f"http://{self.host}" + hikaxpro.consts.Endpoints.SystemDeviceInfo, False
-        )
-        response = self.axpro.make_request(endpoint, "GET", None, True)
-
-        if response.status_code != 200:
-            raise hikaxpro.errors.UnexpectedResponseCodeError(
-                response.status_code, "device info failed"
-            )
-        return xmltodict.parse(response.text)
+        return xmltodict.parse(self.axpro.device_info())
 
     def init_device(self, read: StatusRead) -> None:
         """Load metadata, stopping between requests if HA abandons setup."""
@@ -516,20 +522,10 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
         self.load_host_control_capabilities()
         self._update_data(read)
 
-    def _read_json(self, path: str, description: str):
-        """Read a JSON endpoint without a dedicated method in hikaxpro 2.3.1."""
-        endpoint = self.axpro.build_url(f"http://{self.host}{path}", True)
-        response = self.axpro.make_request(endpoint, "GET", None, True)
-        if response.status_code != 200:
-            raise hikaxpro.errors.UnexpectedResponseCodeError(
-                response.status_code, f"{description} failed"
-            )
-        return response.json()
-
     def load_host_control_capabilities(self) -> None:
         """Load HostControlCap (siren / one-key alarm support flags)."""
         try:
-            payload = self._read_json(hikaxpro.consts.Endpoints.HostCapabilities, "host capabilities")
+            payload = self.axpro.host_control_capabilities()
             cap = payload.get("HostControlCap") if isinstance(payload, dict) else None
             if not isinstance(cap, dict):
                 return
@@ -543,6 +539,8 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
                 self.one_key_alarm_supported,
                 self.siren_ctrl_supported,
             )
+        except hikaxpro.errors.AuthenticationError:
+            raise
         except Exception:  # noqa: BLE001 - firmware varies
             _LOGGER.debug("HostControlCap load failed")
 
@@ -555,13 +553,18 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
                 self.relays[item.output.id] = item.output
 
     def _load_relays(self) -> OutputConfList:
-        payload = self._read_json(hikaxpro.consts.Endpoints.OutputConfig, "output configuration")
-        return OutputConfList.from_dict(payload)
+        return OutputConfList.from_dict(self.axpro.outputs_config())
 
     def _read_peripherals(self, read: StatusRead) -> dict:
         """Use the client's exDevStatus read and suppress any raw error body."""
         try:
             return read.call("peripherals", self.axpro.peripherals_status)
+        except (
+            hikaxpro.errors.AuthenticationError,
+            hikaxpro.errors.Forbidden,
+            hikaxpro.errors.Unsupported,
+        ):
+            raise
         except hikaxpro.errors.UnexpectedResponseCodeError:
             raise ValueError("exDevStatus request failed") from None
         except ValueError:
@@ -576,32 +579,10 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
                 self.devices[item.zone.id] = item.zone
 
     def _load_devices(self) -> ZonesConf:
-        payload = self._read_json(hikaxpro.consts.Endpoints.ZonesConfig, "zone configuration")
-        return ZonesConf.from_dict(payload)
+        return ZonesConf.from_dict(self.axpro.zones_config())
 
     def _update_relays_status(self) -> RelayStatusSearchResponse:
-        endpoint = self.axpro.build_url(
-            f"http://{self.host}" + hikaxpro.consts.Endpoints.OutputStatus, True
-        )
-        response = self.axpro.make_request(
-            endpoint,
-            "POST",
-            {
-                "OutputCond": {
-                    "searchID": "homeassistant",
-                    "searchResultPosition": 1,
-                    "maxResults": 50,
-                    "moduleType": "localWired",
-                }
-            },
-            True,
-        )
-
-        if response.status_code != 200:
-            raise hikaxpro.errors.UnexpectedResponseCodeError(
-                response.status_code, "output status failed"
-            )
-        return RelayStatusSearchResponse.from_dict(response.json())
+        return RelayStatusSearchResponse.from_dict(self.axpro.output_status())
 
     def _update_data(self, read: StatusRead | None = None) -> None:
         """Initial synchronous load before HA exposes the coordinator."""
@@ -666,14 +647,22 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
                     ):
                         extensions[item.extension_module.id] = item.extension_module
         host_failed = False
+        host_invalid = False
         try:
             payload = read.call("host", self.axpro.host_status)
+        except hikaxpro.errors.AuthenticationError:
+            raise
+        except hikaxpro.errors.IncorrectResponseContentError:
+            _LOGGER.debug("host status malformed")
+            payload = None
+            host_invalid = True
         except Exception:  # noqa: BLE001 - optional endpoint
             _LOGGER.debug("host status unavailable")
             payload = None
             host_failed = True
         host, node = store_host_status(payload)
         ac_failed = False
+        ac_invalid = False
         ac_skipped = (
             not host_failed
             and isinstance(node, dict)
@@ -683,18 +672,20 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
             ac = None
         else:
             try:
-                ac = read.call("ac_power", lambda: self._read_json(
-                    "/ISAPI/SecurityCP/status/acPowerStatus", "AC power status"
-                ))
+                ac = read.call("ac_power", self.axpro.ac_power_status)
+            except hikaxpro.errors.AuthenticationError:
+                raise
+            except hikaxpro.errors.IncorrectResponseContentError:
+                _LOGGER.debug("AC power status malformed")
+                ac = None
+                ac_invalid = True
             except Exception:  # noqa: BLE001 - optional endpoint
                 _LOGGER.debug("AC power status unavailable")
                 ac = None
                 ac_failed = True
         battery_payload = None
         try:
-            battery_payload = read.call("hub_batteries", lambda: self._read_json(
-                hikaxpro.consts.Endpoints.BatteriesStatus, "hub batteries"
-            ))
+            battery_payload = read.call("hub_batteries", self.axpro.batteries_status)
             if not isinstance(battery_payload, dict) or not isinstance(
                 battery_payload.get("BatteryList"), list
             ):
@@ -703,6 +694,8 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
                 item["Battery"] for item in battery_payload["BatteryList"]
                 if isinstance(item, dict) and isinstance(item.get("Battery"), dict)
             ]
+        except hikaxpro.errors.AuthenticationError:
+            raise
         except Exception as exc:  # noqa: BLE001 - optional endpoint
             read.errors["hub_batteries"] = classify_error(exc)
             _LOGGER.debug("hub batteries unavailable")
@@ -720,6 +713,15 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
             except RecursionError:
                 # A shallow mismatch can mask deeply nested metadata in _same.
                 differences = frozenset({"other"})
+        ac_sources = classify_ac_sources(
+            ac, payload, direct_failed=ac_failed, direct_skipped=ac_skipped,
+            host_failed=host_failed,
+        )
+        # The v3 client rejects malformed JSON before it reaches the AC validators.
+        if host_invalid:
+            ac_sources["host"] = AC_SOURCE_INVALID
+        if ac_invalid:
+            ac_sources["direct"] = AC_SOURCE_INVALID
         return StatusSnapshot(
             sub_systems=areas, state=state, zone_status=zone_status, zones=zones,
             relays_status=relays_status, sirens=sirens, keypads=keypads,
@@ -728,13 +730,7 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
             hub_batteries=batteries,
             poll_comparison=comparison,
             battery_differences=differences,
-            ac_sources=classify_ac_sources(
-                ac,
-                payload,
-                direct_failed=ac_failed,
-                direct_skipped=ac_skipped,
-                host_failed=host_failed,
-            ),
+            ac_sources=ac_sources,
             read_ms=read.read_ms, duration_ms=(monotonic_ns() - start) // 1_000_000,
             optional_errors=read.errors,
         )
@@ -788,6 +784,8 @@ class HikAxProDataUpdateCoordinator(DataUpdateCoordinator):
                 # HA suppresses listener notifications for consecutive failures.
                 # The local failure counter still changes while the panel is unavailable.
                 self.async_update_listeners()
+            if isinstance(exc, _LOGIN_REFUSALS):
+                raise _reauth_error(exc) from None
             if isinstance(exc, _RESPONSE_ERRORS):
                 raise UpdateFailed("Invalid AX Pro status response") from None
             raise UpdateFailed("AX Pro status request failed") from None

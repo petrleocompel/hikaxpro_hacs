@@ -1,16 +1,30 @@
 {
     "config": {
         "abort": {
+            "reauth_successful": "Anmeldung erfolgreich.",
             "already_configured": "Das Gerät ist bereits konfiguriert"
         },
         "error": {
+            "account_locked": "Konto ist gesperrt",
             "cannot_connect": "Verbindung fehlgeschlagen",
+            "device_rejected": "Anfrage von der Zentrale abgelehnt",
+            "forbidden": "Unzureichende Berechtigungen",
             "invalid_auth": "Ungültige Authentifizierung",
             "invalid_code": "Ungültiger Code",
             "invalid_code_format": "Ungültiges Code-Format. Das Code-Format kann als Wert nur NUMBER oder TEXT annehmen.",
-            "unknown": "Unerwarteter Fehler"
+            "invalid_response": "Ungültige Antwort von der Zentrale",
+            "unknown": "Unerwarteter Fehler",
+            "unsupported": "Von dieser Zentrale nicht unterstützt"
         },
         "step": {
+            "reauth_confirm": {
+                "title": "Erneut anmelden",
+                "description": "Gib die Zugangsdaten für die bestehende Zentrale ein. Warte bei einer Kontosperre, bis das Konto wieder freigegeben ist.",
+                "data": {
+                    "username": "Benutzername",
+                    "password": "Passwort"
+                }
+            },
             "user": {
                 "title": "AX Pro-System hinzufügen",
                 "data": {
@@ -51,11 +65,16 @@
             }
         },
         "error": {
+            "account_locked": "Konto ist gesperrt",
             "cannot_connect": "Verbindung fehlgeschlagen",
+            "device_rejected": "Anfrage von der Zentrale abgelehnt",
+            "forbidden": "Unzureichende Berechtigungen",
             "invalid_auth": "Ungültige Authentifizierung",
             "invalid_code": "Ungültiger Code",
             "invalid_code_format": "Ungültiges Code-Format. Das Code-Format kann als Wert nur NUMBER oder TEXT annehmen.",
-            "unknown": "Unerwarteter Fehler"
+            "invalid_response": "Ungültige Antwort von der Zentrale",
+            "unknown": "Unerwarteter Fehler",
+            "unsupported": "Von dieser Zentrale nicht unterstützt"
         },
         "abort": {
             "already_configured": "Das Gerät ist bereits konfiguriert"
