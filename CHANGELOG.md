@@ -19,45 +19,45 @@ First public v4 beta. See the [complete release notes and upgrade checklist](doc
 - **fix** — Recognize unsupported siren control through the v3 client without mistaking free text in an unrelated error for a capability.
 
 ## v4.0.0-alpha.14
-- **feat** — Use [hikaxpro 3.0.0b1](docs/ALPHA_14.md) for panel reads and distinguish connection failures, locked accounts and insufficient permissions.
+- **feat** — Use [hikaxpro 3.0.0b1](docs/DIAGNOSTICS.md#login-and-recovery) for panel reads and distinguish connection failures, locked accounts and insufficient permissions.
 - **feat** — Prompt for credentials on the affected entry after a login refusal. Keep existing entities, polling frequency and live event settings.
 - **fix** — Stop a refresh on an authentication failure even when it occurs during an optional read.
 
 ## v4.0.0-alpha.13
-- **feat** — Add an [arming and disarming summary](docs/ALPHA_13.md) per live panel for grouped area notifications. Keep individual reports and alarm events immediate.
+- **feat** — Add an [arming and disarming summary](docs/LIVE_EVENTS.md#area-summary) per live panel for grouped area notifications. Keep individual reports and alarm events immediate.
 - **docs** — Explain timing limits and include a tested local notification example.
 
 ## v4.0.0-alpha.12
-- **feat** — Keep the [last alarm or tamper report](docs/ALPHA_12.md) on the panel and matching zone when live events are enabled. Disarming preserves the report.
+- **feat** — Keep the [last alarm or tamper report](docs/LIVE_EVENTS.md#zone-notification) on the panel and matching zone when live events are enabled. Disarming preserves the report.
 - **docs** — Add a local notification example and explain how unresolved zones appear in Home Assistant.
 
 ## v4.0.0-alpha.11
-- **feat** — Add [zone and area IDs, arming direction and mode](docs/ALPHA_11.md) to existing live events when confirmed by the message and panel inventory. Preserve both event types.
+- **feat** — Add [zone and area IDs, arming direction and mode](docs/LIVE_EVENTS.md#event-attributes) to existing live events when confirmed by the message and panel inventory. Preserve both event types.
 - **feat** — Count matched and unresolved zones and recognized actions in anonymous diagnostics after duplicate filtering.
 
 ## v4.0.0-alpha.10
-- **feat** — Add opt-in [live events](docs/ALPHA_10.md) for each panel, with a Home Assistant event entity, exact-repeat suppression and connection diagnostics.
+- **feat** — Add opt-in [live events](docs/LIVE_EVENTS.md) for each panel, with a Home Assistant event entity, exact-repeat suppression and connection diagnostics.
 - **feat** — Reopen healthy completed streams and slow down retries after failures. Keep manual tests available when live events are disabled.
 
 ## v4.0.0-alpha.9
-- **feat** — Add an optional [15-minute event stream test](docs/ALPHA_9.md) and a local stop button. The original two-minute test remains available.
+- **feat** — Add an optional [15-minute event stream test](docs/LIVE_EVENTS.md#manual-test) and a local stop button. The original two-minute test remains available.
 - **feat** — Report anonymous CID field presence, message intervals and alarm indications seen during regular polling. The sensor updates on the first observation of each message category.
 
 ## v4.0.0-alpha.8
-- **feat** — Start a [short HTTP event stream test](docs/ALPHA_8.md) manually from a panel device. Inspect anonymous message counts in HA or download the entry diagnostics. The test stops automatically and leaves the alarm state and polling interval unchanged.
+- **feat** — Start a [short HTTP event stream test](docs/LIVE_EVENTS.md#manual-test) manually from a panel device. Inspect anonymous message counts in HA or download the entry diagnostics. The test stops automatically and leaves the alarm state and polling interval unchanged.
 
 ## v4.0.0-alpha.7
 - **feat** — Show panel network and cloud connectivity, LAN IP conflicts and available signal levels from the existing host response.
 - **feat** — Add a failed refresh counter and an optional refresh duration sensor. Both use local measurements.
-- **feat** — Identify battery difference categories and matched reading changes in [entry diagnostics](docs/ALPHA_7.md#reading-the-next-diagnostic-download). Keep both direct reads and the current polling interval.
+- **feat** — Identify battery difference categories and matched reading changes in [entry diagnostics](docs/DIAGNOSTICS.md#comparing-sources). Keep both direct reads and the current polling interval.
 
 ## v4.0.0-alpha.6
 - **feat** — Use the current host AC reading when valid. A normal refresh takes five logical reads, with a sixth when standalone AC data is needed.
-- **feat** — Include per-section error categories and matching changes in battery and peripheral readings in [diagnostics](docs/V4.md#what-changes-in-400-alpha6). The direct peripheral and battery reads remain active.
+- **feat** — Include per-section error categories and matching changes in battery and peripheral readings in [diagnostics](docs/DIAGNOSTICS.md#polling-and-power). The direct peripheral and battery reads remain active.
 
 ## v4.0.0-alpha.5
 - **feat** — Show generic Activity for confirmed local wired zones on the existing zone device. Missing or conflicting data makes the sensor unavailable.
-- **feat** — Distinguish missing, invalid and failed AC reads in [diagnostics](docs/V4.md#what-changes-in-400-alpha5) while preserving the power sensor's fallback.
+- **feat** — Distinguish missing, invalid and failed AC reads in [diagnostics](docs/DIAGNOSTICS.md#polling-and-power) while preserving the power sensor's fallback.
 - **feat** — Track refresh successes, failures, average times and source comparisons per entry until reload. No additional panel reads are required.
 
 ## v4.0.0-alpha.4
@@ -135,7 +135,7 @@ First public v4 beta. See the [complete release notes and upgrade checklist](doc
 - **feat**: host / AC power / hub battery diagnostics (#14, #181)
 - **feat**: opt-in auto-bypass and arm-with-bypass services (#176, #97)
 - **feat**: capability-gated local siren control (#44, #160)
-- **docs**: alertStream research notes (`docs/ALERTSTREAM_RESEARCH.md`) (#143)
+- **docs**: [alertStream research notes](docs/DEVELOPMENT.md#event-stream) (#143)
 
 ## v3.1.1
 - **fix**: slugify entity IDs and migrate invalid registry entries for HA 2026.x (#190, #194)

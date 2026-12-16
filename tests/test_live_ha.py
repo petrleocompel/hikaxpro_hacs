@@ -5,6 +5,7 @@ from datetime import timedelta
 import json
 import logging
 from pathlib import Path
+import re
 from unittest.mock import patch
 
 import pytest
@@ -40,20 +41,26 @@ def test_live_option_defaults_off_for_existing_and_new_entries():
 
 
 @pytest.mark.parametrize(
-    ("guide_name", "attrs", "expected_text"),
+    ("example_alias", "attrs", "expected_text"),
     [
-        ("ALPHA_12.md", {"event_type": "zone_alarm_tamper", "zone_id": 0, "area_id": 1},
+        ("AX Pro zone report", {"event_type": "zone_alarm_tamper", "zone_id": 0, "area_id": 1},
          "zone 0, area 1."),
-        ("ALPHA_13.md", {"event_type": "arm", "area_ids": [0, 3], "area_count": 2},
+        ("AX Pro area summary", {"event_type": "arm", "area_ids": [0, 3], "area_count": 2},
          "Arming reported for 2 areas (0, 3)."),
-        ("ALPHA_13.md", {"event_type": "disarm", "area_ids": [1], "area_count": 1},
+        ("AX Pro area summary", {"event_type": "disarm", "area_ids": [1], "area_count": 1},
          "Disarming reported for 1 area (1)."),
     ],
 )
-def test_live_notification_example(tmp_path, guide_name, attrs, expected_text):
+def test_live_notification_example(tmp_path, example_alias, attrs, expected_text):
     """Validate the actual example and render its templates without sending anything."""
-    guide = Path(__file__).resolve().parents[1] / "docs" / guide_name
-    example = yaml.safe_load(guide.read_text().split("```yaml", 1)[1].split("```", 1)[0])
+    guide = Path(__file__).resolve().parents[1] / "docs" / "LIVE_EVENTS.md"
+    blocks = re.findall(
+        r"^```yaml\n(.*?)^```$", guide.read_text(encoding="utf-8"), re.MULTILINE | re.DOTALL
+    )
+    examples = [yaml.safe_load(block) for block in blocks]
+    matches = [item for item in examples if item.get("alias") == example_alias]
+    assert len(matches) == 1, f"Expected one automation named {example_alias}"
+    example = matches[0]
 
     async def exercise():
         hass = HomeAssistant(str(tmp_path))

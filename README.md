@@ -11,11 +11,13 @@ HACS repository of Hikvision Ax Pro integration for home assistant
 > [optional offline check](docs/V4.md#check-copied-registries).
 
 This beta uses `hikaxpro==3.0.0b1`. Follow the Home Assistant
-[reauthentication prompt](docs/ALPHA_14.md) if the panel rejects your
+[reauthentication prompt](docs/DIAGNOSTICS.md#login-and-recovery) if the panel rejects your
 credentials. Wait for a locked account to unlock before signing in again.
 
-**Type**: Local integration (not using any cloud connection - only connecting to device)
-**IOT Class**: `local_polling` aka Pulling data from device in predefined interval (default 30 sec)
+Home Assistant connects directly to the panel on your local network. It polls
+for current states every 30 seconds by default (`local_polling`). In v4 you can
+also [listen to the panel's live event stream](#optional-live-events) to catch
+short alarm reports between polls.
 
 For reporting issue with log please use issues.
 For feature request there is a feature request in issues.
@@ -59,8 +61,7 @@ control panel, zone alarm and stay-away sensors keep their existing meanings.
 Zone sensors and peripheral diagnostics can appear after startup on a
 successful refresh. A missing measurement or an unknown relay state can
 make the entity unavailable. In automations, check for the specific state
-you need. See the [v4 guide](docs/V4.md#what-changes-in-400-alpha3) for
-the diagnostic comparison of status sources.
+you need. See how to [compare status sources](docs/DIAGNOSTICS.md#comparing-sources).
 
 ### Local wired activity in v4
 
@@ -112,9 +113,14 @@ Example screens of integration.
 
 
 #### Firmware
-⚠️ Last working stable FW - `1.2.9 Build: 240621`.
-Warning for now. Newer firmware was reported that causes instabilities. 
 
+**1.2.9 build 240621** remains the reference firmware for this integration.
+
+**1.3.1** has mixed community reports. In [discussion #204](https://github.com/petrleocompel/hikaxpro_hacs/discussions/204),
+one AX Pro owner reported several weeks of stable use and mentioned a
+[full panel reset after upgrading from 1.3.0](https://github.com/petrleocompel/hikaxpro_hacs/discussions/204#discussioncomment-17892210).
+Another owner reported a [login failure with `hikaxpro` 2.3.1](https://github.com/petrleocompel/hikaxpro_hacs/issues/222).
+Neither report confirms whether the v4 live event stream works on 1.3.1.
 
 ### HACS
 
@@ -139,56 +145,62 @@ On the panel device, check LAN, Wi-Fi, mobile network and cloud connectivity,
 LAN IP conflict, signal levels (0–4) and failed refreshes. The panel reports
 its own connections. Home Assistant continues to use the local API. Enable
 **Refresh duration** to record cycle times in milliseconds. It is disabled
-by default to limit history writes. See [Alpha 7 diagnostics](docs/ALPHA_7.md#alpha-7-diagnostics).
+by default to limit history writes. See [communication diagnostics](docs/DIAGNOSTICS.md#communication-sensors).
 
 Use the diagnostics download for one AX Pro entry to inspect refresh health,
 device counts, AC data sources and average refresh times without contacting
 the panel. Statistics reset when the entry reloads. Keep full logs private.
 The integration skips the standalone AC request when the current host reading is
-valid. See [the v4 guide](docs/V4.md#what-changes-in-400-alpha6) for the
+valid. See [polling diagnostics](docs/DIAGNOSTICS.md#polling-and-power) for the
 five- and six-read paths, error categories and matched changes.
 
-### Optional live events
+## Optional live events
 
-In **Settings → Devices & services → Hikvision AX Pro**, configure the
-selected panel and enable **Listen for live events instead of manual tests**.
-This setting defaults to off. The **Panel events** entity reports active
-`zone_alarm_tamper` and `arm_and_disarm` messages. **Event stream connection**
-shows connection status and counters. Regular polling continues to supply
-the alarm state. Events can be missed while disconnected. Use this experimental
-feature on a trusted local network as it uses the panel's HTTP session.
-See [live events](docs/ALPHA_10.md) for limitations and recovery.
+Home Assistant can listen continuously to the panel's local HTTP event
+stream (`alertStream`). A short alarm can start and end between polls and
+still trigger an automation. Listening is **off by default** for each panel.
 
-When available, the event also includes the matching `zone_id` and
-`area_id`, or the arming `direction` (`arm` or `disarm`) and `arming_mode`.
-Use the [event attributes guide](docs/ALPHA_11.md) for examples, unknown
-values and the privacy implications of HA history.
+1. Go to **Settings → Devices & services → Hikvision AX Pro** and choose
+   **Configure** for the panel you want to monitor.
+2. Enable **Listen for live events instead of manual tests** and save.
+3. On the panel device, check that **Event stream connection** shows
+   **Listening**. Event entities can show **Unknown** until the first matching report.
 
-A short report can fall between status reads. **Last zone alarm or tamper**
-on the panel and **Alarm or tamper** on the matching zone keep its receipt
-time even after disarming. Choose one of these entities for an automation.
-See [zone event history and an example notification](docs/ALPHA_12.md).
+| What you want to receive | Event entity |
+| --- | --- |
+| Individual alarm, tamper, arming and disarming reports | **Panel events** on the panel |
+| The last alarm or tamper report from any zone, even if the zone is unknown | **Last zone alarm or tamper** on the panel |
+| An alarm or tamper report from one specific zone | **Alarm or tamper** on that zone |
+| A group of area arming or disarming reports | **Arming and disarming summary** on the panel |
 
-For one notification per group of area reports, use **Arming and disarming
-summary** on the panel. It groups matching reports until a 1.5-second pause
-or a 10-second limit. Timing can merge or split actions. See the [grouping
-rules and local notification example](docs/ALPHA_13.md).
+For an [alarm notification](docs/LIVE_EVENTS.md#zone-notification), choose one event entity to
+avoid duplicate notifications. Alarm and tamper share a single event type
+(`zone_alarm_tamper`). The last report time stays visible after disarming.
+When available, [event attributes](docs/LIVE_EVENTS.md#event-attributes) include `zone_id` and
+`area_id`. Arming and disarming reports (`arm_and_disarm`) can also include
+`direction` and `arming_mode`. [Area summaries](docs/LIVE_EVENTS.md#area-summary) group
+reports by timing, so separate actions can occasionally be combined or split.
+
+Use a trusted local network. The listener [reconnects automatically](docs/LIVE_EVENTS.md#connection-diagnostics)
+after a normal disconnect. Events missed while disconnected cannot be replayed.
+Polling continues to provide the current alarm state.
 
 ### Optional event stream test
 
-With live events off, the manual tests remain available.
+With continuous listening off, you can run a short test to see which messages
+the panel sends. Manual tests count messages without triggering event entities.
 In the panel's Diagnostics section, choose **Start event stream test**
 (two minutes) or **Listen for events for 15 minutes**. Only one manual
 test can run at a time. **Stop event stream test** closes the local connection
 and keeps the results. Watch **Event stream test** and download the entry
 diagnostics before reloading or starting another test. Manual tests require an
-explicit start. See [the field test guide](docs/ALPHA_9.md).
+explicit start. See [the manual test guide](docs/LIVE_EVENTS.md#manual-test).
 
 ## FAQ
 
 ### Can I see sensors with this?
-Yes, supported sensors are [listed above](#supported-sensors--detectors).
-> ⚠️ But there is a delay of pulling interval to see the data / the status. 
+Yes. The [supported sensors](#supported-sensors--detectors) update on each poll.
+For short alarm or tamper reports, enable [live events](#optional-live-events).
 
 ### Can I make data appear faster? / Can I speed up updating sensors?
 The default polling interval is **30 seconds**. Shorter intervals can overload
@@ -202,9 +214,9 @@ Related reports
 
 ### Can live events replace polling?
 
-Keep polling enabled. The [HTTP event stream](docs/ALPHA_10.md) can deliver
-short events between refreshes. It does not provide a complete inventory,
-current alarm state or confirmed updates for all motion sensors.
+No. Polling updates the panel state and sensor readings. The live stream
+delivers selected events between polls. [PIR motion while disarmed](https://github.com/petrleocompel/hikaxpro_hacs/issues/143)
+remains unverified.
 
 ### Why do not get in touch with HikVision to improve?
 **Maybe they would have a problem with this integration**. I really do not want to get **DMCA** request.
