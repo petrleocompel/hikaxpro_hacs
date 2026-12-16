@@ -1,15 +1,18 @@
 # hikaxpro_hacs
 HACS repository of Hikvision Ax Pro integration for home assistant
 
-> **v4 preview** — Before upgrading, make a full Home Assistant backup and
-> read [the migration guide](docs/V4.md). You can [check copied registries](docs/V4.md#check-copied-registries)
-> offline before upgrading. Keep your existing config entries.
-> With more than one configured panel, specify `config_entry_id` in each
-> panel service call. A code-only downgrade cannot restore the old registry.
+> [!WARNING]
+> **v4.0.0-beta.1 is a pre-release with breaking changes.** Read the
+> [release notes and upgrade checklist](docs/RELEASE_4.0.0-beta.1.md) before installing.
+> Back up Home Assistant and keep your existing entries. Check the reversed
+> [Zone Armed states](#zone-armed-diagnostic), explicit multi-panel service
+> targets and handling of unavailable values. A code-only downgrade cannot
+> undo the registry migration. See the [migration guide](docs/V4.md) and
+> [optional offline check](docs/V4.md#check-copied-registries).
 
-[Alpha 14](docs/ALPHA_14.md) uses `hikaxpro==3.0.0b1`. Follow the Home
-Assistant reauthentication prompt if the panel rejects your credentials.
-Wait for a locked account to unlock before signing in again.
+This beta uses `hikaxpro==3.0.0b1`. Follow the Home Assistant
+[reauthentication prompt](docs/ALPHA_14.md) if the panel rejects your
+credentials. Wait for a locked account to unlock before signing in again.
 
 **Type**: Local integration (not using any cloud connection - only connecting to device)
 **IOT Class**: `local_polling` aka Pulling data from device in predefined interval (default 30 sec)
@@ -41,7 +44,7 @@ For other questions checkout first [#FAQ](#faq) section. Otherwise, use [discuss
 
 ### Zone Armed diagnostic
 
-Starting with 3.5.0, the zone **Armed** binary sensor follows Home Assistant's
+In v4 and the 3.5.0 development build, **Zone Armed** follows Home Assistant's
 lock device class. An armed zone reads **Locked** (`off`). A disarmed zone
 reads **Unlocked** (`on`). If the zone or its armed flag disappears during
 a refresh, the sensor becomes unavailable until valid data returns.
@@ -51,7 +54,7 @@ diagnostic in triggers, conditions and templates. Use an explicit state
 check so that `unavailable` cannot be mistaken for either state. The alarm
 control panel, zone alarm and stay-away sensors keep their existing meanings.
 
-### Missing readings in the v4 preview
+### Missing readings in v4
 
 Zone sensors and peripheral diagnostics can appear after startup on a
 successful refresh. A missing measurement or an unknown relay state can
@@ -120,12 +123,15 @@ Warning for now. Newer firmware was reported that causes instabilities.
 3. Go to "Integrations" section
 4. Click ... button on top right and in menu select "Custom repositories"
 5. Add repository https://github.com/petrleocompel/hikaxpro_hacs and select category "Integration"
-6. Search for "hikaxpro_hacs" and install it
+6. Search for "hikaxpro_hacs". To test v4, enable pre-releases and select `v4.0.0-beta.1` before installing.
 7. Restart Home Assistant
 
 ### Manual
 
-Download the [zip](https://github.com/petrleocompel/hikaxpro_hacs/archive/refs/heads/master.zip) and extract it. Copy the folder `hikaxpro_hacs` to your `custom_components` folder.
+Download and extract the [v4 beta archive](https://github.com/petrleocompel/hikaxpro_hacs/archive/refs/tags/v4.0.0-beta.1.zip).
+Copy only the `custom_components/hikvision_axpro` directory into your Home
+Assistant configuration's `custom_components` folder, replacing the previous
+`hikvision_axpro` directory if present. Restart Home Assistant.
 
 ## Diagnostics in v4
 
@@ -138,7 +144,7 @@ by default to limit history writes. See [Alpha 7 diagnostics](docs/ALPHA_7.md#al
 Use the diagnostics download for one AX Pro entry to inspect refresh health,
 device counts, AC data sources and average refresh times without contacting
 the panel. Statistics reset when the entry reloads. Keep full logs private.
-Alpha 6 skips the standalone AC request when the current host reading is
+The integration skips the standalone AC request when the current host reading is
 valid. See [the v4 guide](docs/V4.md#what-changes-in-400-alpha6) for the
 five- and six-read paths, error categories and matched changes.
 
@@ -185,13 +191,12 @@ Yes, supported sensors are [listed above](#supported-sensors--detectors).
 > ⚠️ But there is a delay of pulling interval to see the data / the status. 
 
 ### Can I make data appear faster? / Can I speed up updating sensors?
-Yes and No. **Default is 30 seconds**.
+The default polling interval is **30 seconds**. Shorter intervals can overload
+the panel, especially with cameras or many devices. For short alarm reports,
+try [optional live events](#optional-live-events) first.
 
-Yes you can lower the `pull interval` via configuration of integration.
-> ⚠️ But you can hit a limit with number of devices and cameras. Your system can become unstable.
-> But I admit some smaller system can run with 2 seconds `pull interval` stable. It also depends on your device. 
+Related reports
 
-Examples:
 - [Real time update and sensor excluding #157](https://github.com/petrleocompel/hikaxpro_hacs/issues/157)
 - [Hikvision IP Cam disconnected by AX Pro #124](https://github.com/petrleocompel/hikaxpro_hacs/issues/124)
 

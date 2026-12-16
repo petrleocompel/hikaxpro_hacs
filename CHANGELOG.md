@@ -1,5 +1,23 @@
 # Changelog
 
+## v4.0.0-beta.1
+
+First public v4 beta. See the [complete release notes and upgrade checklist](docs/RELEASE_4.0.0-beta.1.md) for all changes since v3.4.3. Upgrade directly with the existing entries.
+
+### Breaking changes from v3.4.3
+
+- **Registry migration** — Back up Home Assistant first. Internal IDs become entry-specific. Valid entity IDs are retained. Restore the complete backup with the v3 files to roll back.
+- **Zone Armed** — Reverse raw checks for this binary sensor only. Armed is now `off` (Locked) and disarmed is `on` (Unlocked).
+- **Multi-panel actions** — Specify `config_entry_id` for panel services whenever multiple entries exist, including disabled ones.
+- **Availability** — Check explicitly for `unavailable` and `arming`. Incomplete area data can no longer imply disarmed.
+
+### Highlights
+
+- **feat** — Opt in to live panel and zone events, last alarm or tamper timestamps and grouped area notifications. Polling still determines current state.
+- **feat** — Add wired activity, key-fob battery and communication diagnostics, late discovery and refresh statistics.
+- **fix** — Use `hikaxpro==3.0.0b1` for per-entry sign-in recovery and typed errors. Reduce routine polling to five logical reads with a sixth for AC fallback.
+- **fix** — Recognize unsupported siren control through the v3 client without mistaking free text in an unrelated error for a capability.
+
 ## v4.0.0-alpha.14
 - **feat** — Use [hikaxpro 3.0.0b1](docs/ALPHA_14.md) for panel reads and distinguish connection failures, locked accounts and insufficient permissions.
 - **feat** — Prompt for credentials on the affected entry after a login refusal. Keep existing entities, polling frequency and live event settings.
