@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import hikaxpro
 import pytest
+import requests
 
 from custom_components.hikvision_axpro import HikAxProDataUpdateCoordinator
 from custom_components.hikvision_axpro.const import DATA_COORDINATOR, DOMAIN
@@ -100,14 +101,19 @@ async def _exercise(folder):
     expected_five = [f"{prefix}{name}?format=json" for name in endpoints if name != "acPowerStatus"]
     seen = []
 
-    def request(endpoint, method, data=None, is_json=False):
-        assert method == "GET" and data is None
-        seen.append(endpoint)
-        payload = endpoints[endpoint.removeprefix(prefix).removesuffix("?format=json")]
-        return SimpleNamespace(status_code=200, json=lambda: deepcopy(payload))
+    def send(request, **kwargs):
+        assert request.method == "GET" and request.body is None
+        seen.append(request.url)
+        payload = endpoints[request.url.removeprefix(prefix).removesuffix("?format=json")]
+        response = requests.Response()
+        response.status_code = 200
+        response._content = json.dumps(payload).encode()
+        response._content_consumed = True
+        return response
 
     try:
-        with patch.object(client, "make_request", side_effect=request):
+        # Exercise the actual client, including V3 checked calls and 2.x raw calls.
+        with patch.object(requests.Session, "send", side_effect=send):
             await coordinator.async_refresh()
             assert seen == expected_five
             assert coordinator.last_update_success

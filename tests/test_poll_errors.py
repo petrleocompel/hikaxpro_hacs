@@ -178,8 +178,8 @@ def test_hikaxpro_client_exceptions() -> None:
     assert classify_error(content_err) == ERROR_RESPONSE
 
     client = hikaxpro.HikAxPro(CANARY_HOST, CANARY_USER, CANARY_PASS)
-    bad_status = SimpleNamespace(status_code=500, text=CANARY_BODY)
-    with patch.object(client, "make_request", return_value=bad_status):
+    bad_status = SimpleNamespace(status_code=500, text=CANARY_BODY, content=CANARY_BODY.encode())
+    with patch.object(requests.Session, "send", return_value=bad_status):
         with pytest.raises(hikaxpro.errors.UnexpectedResponseCodeError) as caught_http:
             client.host_status()
     assert classify_error(caught_http.value) == ERROR_HTTP
@@ -190,7 +190,7 @@ def test_hikaxpro_client_exceptions() -> None:
         text="<broken",
         headers={},
     )
-    with patch.object(hikaxpro.requests, "get", return_value=bad_xml):
+    with patch.object(requests.Session, "send", return_value=bad_xml):
         with pytest.raises(hikaxpro.errors.IncorrectResponseContentError) as caught_xml:
             client.get_session_params()
     assert classify_error(caught_xml.value) == ERROR_RESPONSE
