@@ -130,15 +130,19 @@ Neither report confirms whether the v4 live event stream works on 1.3.1.
 
 ### Manually via Marketplace
 1. Open **Settings → Marketplace** in Home Assistant 2026.11 or newer.
-2. Search for **Hikvision Ax Pro** and install the integration.
-3. Until this repository is listed in the Marketplace catalog, add it as a custom repository:
+2. Until this repository is listed in the Marketplace catalog, add it from a link or with **Add from link**:
    - URL: https://github.com/petrleocompel/hikaxpro_hacs
    - Category: **Integration**
-4. To test v4, enable pre-releases and select `v4.0.0-beta.1` before installing.
-5. Restart Home Assistant.
+3. Open the **Hikvision Ax Pro** repository page.
+4. To test v4, enable pre-releases and select `v4.0.0-beta.1`. The latest full release is still v3.
+5. Install the integration.
+6. Restart Home Assistant.
 
 ### Via HACS (Home Assistant 2026.10 and older)
-For older Home Assistant versions, add this repository as a custom repository in HACS with category **Integration** and install it from there. To test v4, enable pre-releases and select `v4.0.0-beta.1` before installing.
+1. Add this repository as a custom repository in HACS with category **Integration**.
+2. Open **hikaxpro_hacs**.
+3. To test v4, enable pre-releases and select `v4.0.0-beta.1` before installing.
+4. Restart Home Assistant.
 
 ### Manual
 
