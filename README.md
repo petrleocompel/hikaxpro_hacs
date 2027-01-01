@@ -23,7 +23,9 @@ For reporting issue with log please use issues.
 For feature request there is a feature request in issues.
 For other questions checkout first [#FAQ](#faq) section. Otherwise, use [discussions](https://github.com/petrleocompel/hikaxpro_hacs/discussions).
 
-[![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
+<!-- ha-marketplace:exclude-start -->
+[![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=petrleocompel&repository=hikaxpro_hacs&category=integration)
+<!-- ha-marketplace:exclude-end -->
 
 ## Supported devices
 - AX Pro series
@@ -122,15 +124,21 @@ one AX Pro owner reported several weeks of stable use and mentioned a
 Another owner reported a [login failure with `hikaxpro` 2.3.1](https://github.com/petrleocompel/hikaxpro_hacs/issues/222).
 Neither report confirms whether the v4 live event stream works on 1.3.1.
 
-### HACS
+<!-- ha-marketplace:exclude-start -->
+### Via quick link button
+[![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=petrleocompel&repository=hikaxpro_hacs&category=integration)
 
-1. Install HACS if you don't have it already
-2. Open HACS in Home Assistant
-3. Go to "Integrations" section
-4. Click ... button on top right and in menu select "Custom repositories"
-5. Add repository https://github.com/petrleocompel/hikaxpro_hacs and select category "Integration"
-6. Search for "hikaxpro_hacs". To test v4, enable pre-releases and select `v4.0.0-beta.1` before installing.
-7. Restart Home Assistant
+### Manually via Marketplace
+1. Open **Settings → Marketplace** in Home Assistant 2026.11 or newer.
+2. Search for **Hikvision Ax Pro** and install the integration.
+3. Until this repository is listed in the Marketplace catalog, add it as a custom repository:
+   - URL: https://github.com/petrleocompel/hikaxpro_hacs
+   - Category: **Integration**
+4. To test v4, enable pre-releases and select `v4.0.0-beta.1` before installing.
+5. Restart Home Assistant.
+
+### Via HACS (Home Assistant 2026.10 and older)
+For older Home Assistant versions, add this repository as a custom repository in HACS with category **Integration** and install it from there. To test v4, enable pre-releases and select `v4.0.0-beta.1` before installing.
 
 ### Manual
 
@@ -138,6 +146,7 @@ Download and extract the [v4 beta archive](https://github.com/petrleocompel/hika
 Copy only the `custom_components/hikvision_axpro` directory into your Home
 Assistant configuration's `custom_components` folder, replacing the previous
 `hikvision_axpro` directory if present. Restart Home Assistant.
+<!-- ha-marketplace:exclude-end -->
 
 ## Diagnostics in v4
 
