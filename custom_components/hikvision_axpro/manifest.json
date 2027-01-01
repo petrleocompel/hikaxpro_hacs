@@ -1,11 +1,17 @@
 {
   "domain": "hikvision_axpro",
   "name": "hikvision_axpro",
+  "categories": [
+    "security_safety.alarm_systems"
+  ],
   "codeowners": [
     "@gunkutzeybek",
     "@petrleocompel"
   ],
   "config_flow": true,
+  "connectivity": [
+    "network"
+  ],
   "dependencies": ["http"],
   "documentation": "https://github.com/petrleocompel/hikaxpro_hacs",
   "iot_class": "local_polling",

@@ -3,6 +3,9 @@ name: Validate
 on:
   push:
   pull_request:
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
 
 jobs:
   validate-hassfest:
@@ -22,7 +25,6 @@ jobs:
         uses: hacs/action@main
         with:
           category: integration
-          ignore: hacs
 
   offline-tests:
     runs-on: ubuntu-latest
