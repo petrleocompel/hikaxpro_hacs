@@ -3,7 +3,7 @@
 ## Unreleased
 - **feat**: Ship the integration brand images (`icon.png`, `icon@2x.png`, `logo.png`, `logo@2x.png`) in `custom_components/hikvision_axpro/brand/` so Home Assistant and the Marketplace display the AX Pro icon and logo.
 - **chore**: Add manifest metadata for the Marketplace: category `security_safety.alarm_systems` and connectivity `network`.
-- **chore**: Prepare Marketplace publication: run HACS validation without ignored checks (plus nightly and manual runs), remove the obsolete `render_readme` key from `hacs.json`, and update the README installation instructions to the Marketplace.
+- **chore**: Prepare Marketplace publication: run HACS validation without ignored checks, add nightly and manual triggers that become available once the workflow reaches the default branch, remove the obsolete `render_readme` key from `hacs.json`, and update the README installation instructions to the Marketplace.
 
 ## v4.0.0-beta.1
 
