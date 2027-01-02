@@ -1,11 +1,15 @@
 # Changelog
 
-## Unreleased
-- **fix**: Show the integration as **Hikvision Ax Pro** in Home Assistant, the Marketplace and HACS.
-- **docs**: Explain how to install beta versions through the Marketplace, HACS or manually.
-- **feat**: Ship the integration brand images (`icon.png`, `icon@2x.png`, `logo.png`, `logo@2x.png`) in `custom_components/hikvision_axpro/brand/` so Home Assistant and the Marketplace display the AX Pro icon and logo.
-- **chore**: Add manifest metadata for the Marketplace: category `security_safety.alarm_systems` and connectivity `network`.
-- **chore**: Prepare Marketplace publication: run HACS validation without ignored checks, add nightly and manual triggers that become available once the workflow reaches the default branch, remove the obsolete `render_readme` key from `hacs.json`, and update the README installation instructions to the Marketplace.
+## v4.0.0-beta.2
+
+Second public v4 beta. See the [complete release notes and upgrade checklist](docs/RELEASE_4.0.0-beta.2.md). Upgrading from v4.0.0-beta.1 adds no breaking changes and keeps `hikaxpro==3.0.0b1`. The breaking changes below still apply when upgrading from v3.4.3.
+
+- **feat** — Ship the icon and logo in `custom_components/hikvision_axpro/brand/` so Home Assistant 2026.3 and newer can display them.
+- **fix** — Show the integration as **Hikvision Ax Pro** in Home Assistant, the Marketplace and HACS. The domain and entity IDs stay the same.
+- **docs** — Explain how to install the integration and its beta versions through the Marketplace, HACS or manually.
+- **docs** — Consolidate the v4 guides for [migration](docs/V4.md), [live events](docs/LIVE_EVENTS.md), [diagnostics](docs/DIAGNOSTICS.md) and [development](docs/DEVELOPMENT.md), and clarify firmware support.
+- **chore** — Prepare Marketplace publication with category `security_safety.alarm_systems` and connectivity `network`, and remove the obsolete `render_readme` key from `hacs.json`.
+- **chore** — Run HACS validation without ignored checks and add nightly and manual triggers, which become available once the workflow reaches the default branch.
 
 ## v4.0.0-beta.1
 
