@@ -2,8 +2,8 @@
 Hikvision Ax Pro integration for Home Assistant
 
 > [!WARNING]
-> **v4.0.0-beta.1 is a pre-release with breaking changes.** Read the
-> [release notes and upgrade checklist](docs/RELEASE_4.0.0-beta.1.md) before installing.
+> **v4.0.0-beta.2 is a pre-release with breaking changes.** Read the
+> [release notes and upgrade checklist](docs/RELEASE_4.0.0-beta.2.md) before installing.
 > Back up Home Assistant and keep your existing entries. Check the reversed
 > [Zone Armed states](#zone-armed-diagnostic), explicit multi-panel service
 > targets and handling of unavailable values. A code-only downgrade cannot
