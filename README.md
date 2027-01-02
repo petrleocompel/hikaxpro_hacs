@@ -1,5 +1,5 @@
-# hikaxpro_hacs
-HACS repository of Hikvision Ax Pro integration for home assistant
+# Hikvision Ax Pro
+Hikvision Ax Pro integration for Home Assistant
 
 > [!WARNING]
 > **v4.0.0-beta.1 is a pre-release with breaking changes.** Read the
@@ -9,6 +9,8 @@ HACS repository of Hikvision Ax Pro integration for home assistant
 > targets and handling of unavailable values. A code-only downgrade cannot
 > undo the registry migration. See the [migration guide](docs/V4.md) and
 > [optional offline check](docs/V4.md#check-copied-registries).
+>
+> To install it, follow [Beta versions](#beta-versions).
 
 This beta uses `hikaxpro==3.0.0b1`. Follow the Home Assistant
 [reauthentication prompt](docs/DIAGNOSTICS.md#login-and-recovery) if the panel rejects your
@@ -134,24 +136,61 @@ Neither report confirms whether the v4 live event stream works on 1.3.1.
    - URL: https://github.com/petrleocompel/hikaxpro_hacs
    - Category: **Integration**
 3. Open the **Hikvision Ax Pro** repository page.
-4. To test v4, enable pre-releases and select `v4.0.0-beta.1`. The latest full release is still v3.
-5. Install the integration.
-6. Restart Home Assistant.
+4. Install the integration. For a pre-release, follow [Beta versions](#beta-versions).
+5. Restart Home Assistant.
 
 ### Via HACS (Home Assistant 2026.10 and older)
 1. Add this repository as a custom repository in HACS with category **Integration**.
-2. Open **hikaxpro_hacs** and select **Download**. If the integration is already installed, choose **Redownload** from the three-dot menu.
-3. To test v4, expand **Need a different version?** and select `v4.0.0-beta.1`.
-4. Confirm the download.
-5. Restart Home Assistant.
+2. Open **Hikvision Ax Pro** and select **Download**. For a pre-release, follow [Beta versions](#beta-versions).
+3. Confirm the download.
+4. Restart Home Assistant.
 
 ### Manual
 
-Download and extract the [v4 beta archive](https://github.com/petrleocompel/hikaxpro_hacs/archive/refs/tags/v4.0.0-beta.1.zip).
+Download and extract the source code archive of the version you want from the
+[releases page](https://github.com/petrleocompel/hikaxpro_hacs/releases).
 Copy only the `custom_components/hikvision_axpro` directory into your Home
 Assistant configuration's `custom_components` folder, replacing the previous
 `hikvision_axpro` directory if present. Restart Home Assistant.
 <!-- ha-marketplace:exclude-end -->
+
+### Beta versions
+
+Beta and other pre-release versions are for testing and can include breaking
+changes. Before installing one, read its notes on the
+[releases page](https://github.com/petrleocompel/hikaxpro_hacs/releases) and
+back up Home Assistant. Installing an older version may not undo changes made
+by a beta, so keep the backup in case you need to go back.
+
+**Marketplace (Home Assistant 2026.11 or newer)**
+
+1. Open the **Hikvision Ax Pro** page in **Settings → Marketplace**.
+2. Open the three-dot menu and choose **Install another version**.
+3. Select the pre-release you want and confirm the installation.
+4. Restart Home Assistant if prompted.
+
+To receive future pre-releases as updates, choose **Include pre-releases** in
+the same menu. **Exclude pre-releases** turns this off. The installed beta
+stays until a newer stable version is available.
+
+**HACS (Home Assistant 2026.10 and older)**
+
+1. Find **Hikvision Ax Pro** in HACS.
+2. From its three-dot menu, choose **Download**, or **Redownload** if it is already installed.
+3. Expand **Need a different version?** and select the pre-release you want.
+4. Confirm the download and restart Home Assistant.
+
+To receive future pre-releases as updates, open **Settings → Devices & services → Entities**,
+show disabled entities, enable the **Pre-release** switch that HACS created for
+this integration and turn it on. The switch appears after the integration is
+downloaded and Home Assistant restarts.
+
+**Manual**
+
+On the [releases page](https://github.com/petrleocompel/hikaxpro_hacs/releases),
+choose a release marked **Pre-release** and download its source code archive.
+Replace `custom_components/hikvision_axpro` in your Home Assistant
+configuration with the directory from the archive and restart Home Assistant.
 
 ## Diagnostics in v4
 
@@ -174,7 +213,7 @@ Home Assistant can listen continuously to the panel's local HTTP event
 stream (`alertStream`). A short alarm can start and end between polls and
 still trigger an automation. Listening is **off by default** for each panel.
 
-1. Go to **Settings → Devices & services → Hikvision AX Pro** and choose
+1. Go to **Settings → Devices & services → Hikvision Ax Pro** and choose
    **Configure** for the panel you want to monitor.
 2. Enable **Listen for live events instead of manual tests** and save.
 3. On the panel device, check that **Event stream connection** shows

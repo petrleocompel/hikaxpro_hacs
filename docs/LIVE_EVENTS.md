@@ -7,7 +7,7 @@ disconnected. Use the stream on a trusted local network.
 
 ## Enable listening
 
-1. Open **Settings → Devices & services → Hikvision AX Pro** and choose
+1. Open **Settings → Devices & services → Hikvision Ax Pro** and choose
    **Configure** for the panel.
 2. Enable **Listen for live events instead of manual tests** and save.
    The entry reloads. Listening is off by default and independent per panel.
